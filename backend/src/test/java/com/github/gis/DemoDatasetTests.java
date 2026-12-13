@@ -21,13 +21,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-@SpringBootTest(
-    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = {
-      "EDITING_ENABLED=true",
-      "EDITOR_USERNAME=editor",
-      "EDITOR_PASSWORD=test-editor-password-only"
-    })
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class DemoDatasetTests {
   @Autowired private JdbcTemplate jdbc;
   private TestRestTemplate client;
@@ -48,8 +42,8 @@ class DemoDatasetTests {
           new DemoArea(45.995, 51.505, 46.085, 51.555, 46.0365, 51.5285));
 
   @BeforeEach
-  void loginEditor() {
-    client = EditorHttpClient.login(port);
+  void configureClient() {
+    client = LocalHttpClient.withWrites(port);
   }
 
   @AfterEach

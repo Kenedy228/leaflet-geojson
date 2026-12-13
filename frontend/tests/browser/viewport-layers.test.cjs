@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const {
-  editor,
+  openMap,
   layerURL,
   until,
   assertEventually,
@@ -56,7 +56,7 @@ function paths(page, layer) {
 
 for (const layer of ["points", "roads", "polygons"]) {
   test(`${layer}: real keyboard pan and zoom send the displayed viewport and zoom`, async (t) => {
-    const { page } = await editor(browser, t);
+    const { page } = await openMap(browser, t);
     const initialRequest = nextLayerRequest(page, layer);
     await page.locator(`.${layer}-control`).check();
     const initial = spatialQuery(await initialRequest);
@@ -101,7 +101,7 @@ for (const layer of ["points", "roads", "polygons"]) {
   });
 
   test(`${layer}: an older viewport response arriving last cannot replace the current geometry`, async (t) => {
-    const { page } = await editor(browser, t);
+    const { page } = await openMap(browser, t);
     await page.locator(`.${layer}-control`).check();
     await paths(page, layer).first().waitFor();
     const delayed = gate();
@@ -146,7 +146,7 @@ for (const layer of ["points", "roads", "polygons"]) {
   });
 
   test(`${layer}: HTTP 413 explains the spatial limit and zooming retries the selected layer`, async (t) => {
-    const { page } = await editor(browser, t);
+    const { page } = await openMap(browser, t);
     await page.route(layerURL(layer), (route) =>
       route.fulfill({
         status: 413,
@@ -181,7 +181,7 @@ for (const layer of ["points", "roads", "polygons"]) {
 }
 
 test("viewport reload keeps unsaved drafts and the calculated ordered selection snapshot", async (t) => {
-  const { page } = await editor(browser, t);
+  const { page } = await openMap(browser, t);
   await points(page);
   await drafts(page, ["Черновик при перемещении карты"]);
   await page.locator(".points-distance-control").check();
@@ -212,7 +212,7 @@ test("viewport reload keeps unsaved drafts and the calculated ordered selection 
 });
 
 test("leaving the active city clears its layers and sends no request for an empty intersection", async (t) => {
-  const { page } = await editor(browser, t);
+  const { page } = await openMap(browser, t);
   await points(page);
   const requests = [];
   page.on("request", (request) => {

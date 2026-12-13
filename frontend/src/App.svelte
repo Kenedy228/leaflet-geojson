@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount } from "svelte";
   import { AppModel } from "./lib/model.svelte";
   import { cities, isCityId } from "./lib/cities";
   import LeafletMap from "./lib/LeafletMap.svelte";
@@ -7,8 +7,6 @@
   import DraftEditor from "./lib/DraftEditor.svelte";
   import DistancePanel from "./lib/DistancePanel.svelte";
   const model = new AppModel();
-  let loginLink = $state.raw<HTMLAnchorElement | undefined>(undefined);
-  let logoutButton = $state.raw<HTMLButtonElement | undefined>(undefined);
   function selectCity(event: Event & { currentTarget: HTMLSelectElement }) {
     const select = event.currentTarget;
     if (
@@ -23,29 +21,8 @@
     }
     select.value = model.cityId;
   }
-  async function leaveEditor() {
-    const trigger = logoutButton;
-    await model.logout();
-    await tick();
-    if (
-      document.activeElement === document.body ||
-      document.activeElement === trigger
-    ) {
-      (model.logoutFailed ? logoutButton : loginLink)?.focus();
-    }
-  }
-  onMount(() => {
-    void model.refreshSession().catch(() => {});
-    return () => model.destroy();
-  });
+  onMount(() => () => model.destroy());
 </script>
-
-<svelte:window onfocus={() => void model.recheckSession()} />
-<svelte:document
-  onvisibilitychange={() => {
-    if (document.visibilityState === "visible") void model.recheckSession();
-  }}
-/>
 
 <svelte:head
   ><title>Геоатлас — интерактивная карта</title><meta
@@ -79,63 +56,24 @@
         {/each}
       </select>
     </section>
-    <section class="access-panel" aria-label="Доступ редактора">
-      <p class="eyebrow">Рабочее пространство</p>
-      <p class="access-status" role="status">
-        {model.accessPending
-          ? "Завершение сеанса редактора…"
-          : model.accessError ||
-            (model.canEdit
-              ? "Вы вошли как редактор общих точек."
-              : model.access.editing_enabled
-                ? "Просмотр. Для изменения точек войдите как редактор."
-                : "Режим просмотра: запись отключена на сервере.")}
-      </p>
-      {#if model.accessError && !model.logoutFailed}<button
-          type="button"
-          disabled={model.accessPending}
-          onclick={() => void model.recheckSession()}>Проверить доступ</button
-        >{/if}
-      {#if model.access.editing_enabled && !model.canEdit && !model.accessPending && !model.logoutFailed}<a
-          class="access-login"
-          bind:this={loginLink}
-          href="/login">Войти как редактор</a
-        >{/if}
-      {#if model.canEdit || model.accessPending || model.logoutFailed}<button
-          class="access-logout"
-          bind:this={logoutButton}
-          type="button"
-          disabled={model.accessPending}
-          onclick={() => void leaveEditor()}
-          >{model.accessPending
-            ? "Выход…"
-            : model.logoutFailed
-              ? "Повторить выход"
-              : "Выйти"}</button
-        >{/if}
-    </section>
     <LayerControls {model} />
     <DistancePanel {model} />
-    {#if model.canEdit}
-      <DraftEditor {model} />
-      <section aria-labelledby="delete-heading">
-        <h2 id="delete-heading">Выбранная точка</h2>
-        <p>
-          {model.deleteTarget
-            ? model.deleteTarget.name
-            : "Нажмите на пользовательскую точку вне режима расчёта."}
-        </p>
-        <button
-          class="delete-points-control danger"
-          type="button"
-          disabled={!model.deleteTarget ||
-            !model.canEdit ||
-            model.deletePending}
-          onclick={() => void model.deleteSelected()}>Удалить точку</button
-        >
-        <p class="delete-status" role="status">{model.deleteStatus}</p>
-      </section>
-    {/if}
+    <DraftEditor {model} />
+    <section aria-labelledby="delete-heading">
+      <h2 id="delete-heading">Выбранная точка</h2>
+      <p>
+        {model.deleteTarget
+          ? model.deleteTarget.name
+          : "Нажмите на пользовательскую точку вне режима расчёта."}
+      </p>
+      <button
+        class="delete-points-control danger"
+        type="button"
+        disabled={!model.deleteTarget || model.deletePending}
+        onclick={() => void model.deleteSelected()}>Удалить точку</button
+      >
+      <p class="delete-status" role="status">{model.deleteStatus}</p>
+    </section>
     <footer>Учебный проект · Данные © OpenStreetMap contributors</footer>
   </aside>
   <section class="map-panel" aria-label="Интерактивная карта">
@@ -188,16 +126,6 @@
     padding: 23px 0;
     border-bottom: 1px solid #e4ebe6;
   }
-  .eyebrow {
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: #526b5c;
-  }
-  .access-panel :global(button) {
-    padding: 5px 12px;
-    min-height: 34px;
-  }
   footer {
     font-size: 10px;
     color: #526b5c;
@@ -224,7 +152,7 @@
   }
   .map-coordinate {
     margin-left: auto;
-    color: #6e8074;
+    color: #536d60;
     font-size: 10px;
   }
   .status-dot {

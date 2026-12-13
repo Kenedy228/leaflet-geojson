@@ -19,7 +19,6 @@
     ><input
       type="checkbox"
       checked={model.addMode}
-      disabled={!model.canEdit}
       onchange={(event) => model.setAddMode(event.currentTarget.checked)}
     />Добавлять точки на карту</label
   >
@@ -75,7 +74,7 @@
     {#if model.drafts.length}<button
         class="add-point-save primary"
         type="button"
-        disabled={!model.canEdit || model.savePending}
+        disabled={model.savePending}
         onclick={() => void model.save()}
         >{model.savePending
           ? "Сохранение…"

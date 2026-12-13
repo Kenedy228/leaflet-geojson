@@ -21,7 +21,7 @@ backend с настоящим PostGIS и Flyway, Vite/JAR, HTTP contract, proces
 
 Backend и browser runner создают отдельные Compose projects с tmpfs и случайными
 localhost-портами, запускают production-миграции и удаляют контур в `finally`.
-Браузерный runner использует demo-данные и временного редактора; перехватывает
+Браузерный runner использует demo-данные; перехватывает
 только тайлы и явно моделируемые HTTP-сбои. Схема БД не подменяется test DDL.
 Тестовый CHECK для воспроизведения batch SQL-ошибки описан в
 [browser-tests.md](browser-tests.md). Личные secrets/БД не нужны.
@@ -35,8 +35,8 @@ localhost-портами, запускают production-миграции и уд
 | Все поддерживаемые геометрии и WGS84 | [SpatialApiTests](../backend/src/test/java/com/github/gis/SpatialApiTests.java): Point, LineString, MultiLineString, Polygon с отверстием, MultiPolygon; сравниваются все координаты, структура колец/частей и свойства после чтения из EPSG:3857 |
 | Геодезические метры, порядок и сумма сегментов | SpatialApiTests: независимые эталоны ниже, неизменённые `[lng,lat]` в `from/to`, все сегменты в порядке выбора и total; границы/невалидный ввод — [ApiValidationTests](../backend/src/test/java/com/github/gis/ApiValidationTests.java) |
 | CRUD, отсутствующий ID, атомарность, конкурентные ID | [PointIdentityTests](../backend/src/test/java/com/github/gis/PointIdentityTests.java): создание/удаление, непрецизионные OSM-ID как строки, 24 конкурентных запроса, rollback при невалидной второй точке и SQL-ошибке; статусы — ApiValidationTests |
-| Серверные права и HTTP-границы | AccessControlTests, ReadonlyAccessTests, EditingConfigurationTests, DefaultCorsTests, ConfiguredCorsTests, CorsConfigurationValidationTests и ApiErrorTranslationTests в [backend tests](../backend/src/test/java/com/github/gis): readonly, сессии/CSRF, запрет записи OSM, CORS и безопасные ошибки |
-| Регрессии frontend | [model tests](../frontend/src/lib/__tests__/model.test.ts), [transport tests](../frontend/src/lib/__tests__/api.test.ts), [Leaflet lifecycle](../frontend/src/lib/__tests__/LeafletMap.test.ts): snapshots, поздние ответы, права/выход, подтверждение записи, преобразования и cleanup; [browser state regressions](../frontend/tests/browser/state-regressions.test.cjs) исполняют реальные UI-действия |
+| Локальная запись и HTTP-границы | ApiValidationTests, PointIdentityTests, DefaultCorsTests, ConfiguredCorsTests, CorsConfigurationValidationTests и ApiErrorTranslationTests в [backend tests](../backend/src/test/java/com/github/gis): заголовок записи и Origin, запрет записи OSM, CORS и безопасные ошибки |
+| Регрессии frontend | [model tests](../frontend/src/lib/__tests__/model.test.ts), [transport tests](../frontend/src/lib/__tests__/api.test.ts), [Leaflet lifecycle](../frontend/src/lib/__tests__/LeafletMap.test.ts): snapshots, поздние ответы, подтверждение локальной записи, преобразования и cleanup; [browser state regressions](../frontend/tests/browser/state-regressions.test.cjs) исполняют реальные UI-действия |
 | Полный браузерный путь и XSS | [popup-xss.test.cjs](../frontend/tests/browser/popup-xss.test.cjs): создание → сохранение → reload → выбор → дистанция → успешное удаление → reload/проверка отсутствия в API. Название со злонамеренной разметкой остаётся текстом; [batch](../frontend/tests/browser/batch-save.test.cjs) и [errors](../frontend/tests/browser/api-errors.test.cjs) покрывают отказы |
 | Единая команда/CI | `make ci`, [workflow](../.github/workflows/ci.yml); [FrontendResourcesTests](../backend/src/test/java/com/github/gis/FrontendResourcesTests.java) загружает реальные hashed assets и запрещает выдачу исходников/старых скриптов |
 
@@ -103,7 +103,7 @@ Chromium и axe проверяют конкретные пользователь
 
 `make check-openapi` проверяет структуру OpenAPI 3.1 и schema-примеры без БД.
 `make test-contract` проверяет [исполняемые примеры](api-examples.json) на
-собственном PostGIS/JAR, включая реальную сессию/CSRF и тело ответа против
+собственном PostGIS/JAR, включая локальную запись, CORS и тело ответа против
 канонической схемы. Встроенные отрицательные проверки временной копии контракта
 должны отвергать несовместимые схему/статус, иначе зелёный checker не доказывает
 чувствительность к drift. Это не замена независимым эталонам или транзакционным

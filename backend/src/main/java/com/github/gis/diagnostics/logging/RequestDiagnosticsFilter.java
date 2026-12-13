@@ -34,9 +34,6 @@ public class RequestDiagnosticsFilter extends OncePerRequestFilter {
           Map.entry("/api/v1/osm/roads", "roads"),
           Map.entry("/api/v1/osm/polygons", "polygons"),
           Map.entry("/api/v1/osm/distances", "distances"),
-          Map.entry("/api/v1/session", "session"),
-          Map.entry("/login", "login"),
-          Map.entry("/logout", "logout"),
           Map.entry("/actuator/health", "health"),
           Map.entry("/actuator/health/liveness", "liveness"),
           Map.entry("/actuator/health/readiness", "readiness"));

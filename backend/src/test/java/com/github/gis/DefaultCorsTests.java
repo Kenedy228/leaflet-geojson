@@ -6,7 +6,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.github.gis.controllers.OSMController;
 import com.github.gis.geo.SpatialService;
 import com.github.gis.points.PointService;
-import com.github.gis.security.EditingAccess;
 import com.github.gis.security.SecurityConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,7 +15,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = OSMController.class, properties = "CORS_ALLOWED_ORIGINS=")
-@Import({SecurityConfiguration.class, EditingAccess.class})
+@Import(SecurityConfiguration.class)
 class DefaultCorsTests {
   @Autowired MockMvc mvc;
   // CORS is the boundary under test; no spatial queries or persistence are needed.

@@ -5,7 +5,6 @@ import type {
   Draft,
   GeoItem,
   LayerName,
-  Session,
   Viewport,
 } from "./types";
 const root = "/api/v1/osm";
@@ -150,7 +149,6 @@ export class Api {
     path: string,
     options: RequestInit = {},
     signal?: AbortSignal,
-    noBody = false,
   ): Promise<unknown> {
     const controller = new AbortController();
     const cancel = () => controller.abort();
@@ -164,7 +162,7 @@ export class Api {
     try {
       const response = await fetch(path, {
         ...options,
-        credentials: "same-origin",
+        credentials: "omit",
         cache: "no-store",
         signal: controller.signal,
       });
@@ -182,7 +180,7 @@ export class Api {
         }
         throw new ApiError(response.status, message);
       }
-      if (response.status === 204 || noBody) return undefined;
+      if (response.status === 204) return undefined;
       return await response.json();
     } catch (error) {
       if (timedOut)
@@ -202,19 +200,6 @@ export class Api {
       signal?.removeEventListener("abort", cancel);
     }
   }
-  async session(signal?: AbortSignal): Promise<Session> {
-    const s = object(await this.request("/api/v1/session", {}, signal));
-    if (
-      typeof s.editing_enabled !== "boolean" ||
-      typeof s.can_edit !== "boolean" ||
-      typeof s.csrf_header !== "string" ||
-      !/^[-A-Za-z0-9]+$/.test(s.csrf_header) ||
-      typeof s.csrf_token !== "string" ||
-      !s.csrf_token
-    )
-      throw invalid();
-    return s as unknown as Session;
-  }
   async layer(name: LayerName, signal?: AbortSignal, viewport?: Viewport) {
     const query = viewport
       ? `?${new URLSearchParams({ bbox: viewport.bbox.join(","), zoom: String(viewport.zoom) })}`
@@ -224,7 +209,7 @@ export class Api {
       name,
     );
   }
-  async save(drafts: Draft[], session: Session, signal?: AbortSignal) {
+  async save(drafts: Draft[], signal?: AbortSignal) {
     try {
       const result = object(
         await this.request(
@@ -233,7 +218,7 @@ export class Api {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              [session.csrf_header]: session.csrf_token,
+              "X-Geoatlas-Write": "1",
             },
             body: JSON.stringify(
               drafts.map(({ name, lat, lng }) => ({ name, lat, lng })),
@@ -260,12 +245,12 @@ export class Api {
     }
   }
 
-  async remove(id: string, session: Session, signal?: AbortSignal) {
+  async remove(id: string, signal?: AbortSignal) {
     await this.request(
       `${root}/points/${encodeURIComponent(id)}`,
       {
         method: "DELETE",
-        headers: { [session.csrf_header]: session.csrf_token },
+        headers: { "X-Geoatlas-Write": "1" },
       },
       signal,
     );
@@ -282,17 +267,6 @@ export class Api {
         signal,
       ),
       points,
-    );
-  }
-  async logout(session: Session, signal?: AbortSignal) {
-    await this.request(
-      "/logout",
-      {
-        method: "POST",
-        headers: { [session.csrf_header]: session.csrf_token },
-      },
-      signal,
-      true,
     );
   }
 }

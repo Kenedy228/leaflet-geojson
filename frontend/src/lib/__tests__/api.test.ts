@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Api } from "../api";
-const session = {
-  editing_enabled: true,
-  can_edit: true,
-  csrf_header: "X-CSRF-TOKEN",
-  csrf_token: "fresh",
-};
 const draft = { id: "draft:1", name: "User name", lat: 52, lng: 35 };
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -25,17 +19,6 @@ describe("API transport and acknowledgement", () => {
     );
     expect(url.searchParams.get("bbox")).toBe("170,-20,-170,30");
     expect(url.searchParams.get("zoom")).toBe("6");
-  });
-  it("accepts successful logout redirect HTML without decoding JSON", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response("<!doctype html><title>Home</title>", {
-          headers: { "Content-Type": "text/html" },
-        }),
-      ),
-    );
-    await expect(new Api().logout(session)).resolves.toBeUndefined();
   });
   it("preserves opaque OSM ids above Number precision and decodes real GeoJSON strings", async () => {
     const fetcher = vi.fn().mockResolvedValue(
@@ -75,7 +58,7 @@ describe("API transport and acknowledgement", () => {
         ),
       ),
     );
-    await expect(new Api().save([draft], session)).rejects.toThrow(
+    await expect(new Api().save([draft])).rejects.toThrow(
       "Сервер не подтвердил",
     );
   });
@@ -86,7 +69,7 @@ describe("API transport and acknowledgement", () => {
         "fetch",
         vi.fn().mockResolvedValue(new Response(JSON.stringify(body))),
       );
-      await expect(new Api().save([draft], session)).rejects.toThrow(
+      await expect(new Api().save([draft])).rejects.toThrow(
         "Сервер не подтвердил",
       );
     },
@@ -96,11 +79,11 @@ describe("API transport and acknowledgement", () => {
       "fetch",
       vi.fn().mockResolvedValue(new Response("invalid json")),
     );
-    await expect(new Api().save([draft], session)).rejects.toThrow(
+    await expect(new Api().save([draft])).rejects.toThrow(
       "Сервер не подтвердил",
     );
   });
-  it("sends only request fields with the refreshed CSRF header", async () => {
+  it("sends only request fields with the local write header", async () => {
     const fetcher = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -117,10 +100,10 @@ describe("API transport and acknowledgement", () => {
       ),
     );
     vi.stubGlobal("fetch", fetcher);
-    expect((await new Api().save([draft], session))[0]?.name).toBe("Canonical");
+    expect((await new Api().save([draft]))[0]?.name).toBe("Canonical");
     const options = fetcher.mock.calls[0]?.[1] as RequestInit;
-    expect(options.credentials).toBe("same-origin");
-    expect(options.headers).toMatchObject({ "X-CSRF-TOKEN": "fresh" });
+    expect(options.credentials).toBe("omit");
+    expect(options.headers).toMatchObject({ "X-Geoatlas-Write": "1" });
     expect(JSON.parse(String(options.body))).toEqual([
       { name: "User name", lat: 52, lng: 35 },
     ]);

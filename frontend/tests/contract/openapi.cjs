@@ -35,18 +35,6 @@ async function loadContract(file = path.join(root, "docs/openapi.json")) {
     }
   }
   compile(api);
-  // Parser schema validation does not verify references to security scheme names.
-  for (const item of Object.values(api.paths)) {
-    for (const op of Object.values(item)) {
-      for (const requirement of op.security || []) {
-        for (const name of Object.keys(requirement))
-          assert.ok(
-            api.components.securitySchemes[name],
-            `Unknown security scheme ${name}`,
-          );
-      }
-    }
-  }
   return { api, validate };
 }
 
@@ -88,28 +76,20 @@ function response(contract, op, result, method) {
 
 async function check() {
   const contract = await loadContract();
-  // Match advertised security to the HTTP boundary exercised below, including
-  // the public SELECT-only distance exception and CSRF-protected login/logout.
-  for (const example of examples.cases) {
-    const op = operation(
-      contract.api,
-      example.method,
-      example.path.replace(
-        "${id}",
-        "user:00000000-0000-0000-0000-000000000000",
+  assert.equal(contract.api.components.securitySchemes, undefined);
+  for (const [path, method] of [
+    ["/api/v1/osm/points/add", "POST"],
+    ["/api/v1/osm/points/user:example", "DELETE"],
+  ]) {
+    assert.ok(
+      operation(contract.api, method, path).parameters.some(
+        (parameter) =>
+          parameter.name === "X-Geoatlas-Write" &&
+          parameter.in === "header" &&
+          parameter.required &&
+          parameter.schema.const === "1",
       ),
     );
-    const write =
-      example.method === "DELETE" || example.path === "/api/v1/osm/points/add";
-    assert.deepEqual(
-      op.security,
-      write ? [{ sessionCookie: [], csrfToken: [] }] : [],
-    );
-  }
-  for (const target of ["/login", "/logout"]) {
-    assert.deepEqual(operation(contract.api, "POST", target).security, [
-      { csrfToken: [] },
-    ]);
   }
   for (const example of examples.cases) {
     const op = operation(

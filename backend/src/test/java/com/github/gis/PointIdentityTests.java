@@ -24,13 +24,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-@SpringBootTest(
-    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = {
-      "EDITING_ENABLED=true",
-      "EDITOR_USERNAME=editor",
-      "EDITOR_PASSWORD=test-editor-password-only"
-    })
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class PointIdentityTests {
   private static final String API = "/api/v1/osm/points";
   private static final long OSM_ID = 9007199254740993L;
@@ -43,7 +37,7 @@ class PointIdentityTests {
 
   @BeforeEach
   void addImportedFixture() {
-    client = EditorHttpClient.login(port);
+    client = LocalHttpClient.withWrites(port);
     prefix = "point-model-test-" + UUID.randomUUID();
     insertOsm(OSM_ID, prefix + "-osm");
   }

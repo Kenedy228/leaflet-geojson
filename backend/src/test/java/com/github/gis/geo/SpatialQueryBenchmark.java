@@ -27,7 +27,7 @@ import org.springframework.test.context.ContextConfiguration;
 /** Explicit opt-in via make benchmark-spatial, not a default Surefire *Tests class. */
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = {"EDITING_ENABLED=false", "CORS_ALLOWED_ORIGINS="})
+    properties = {"CORS_ALLOWED_ORIGINS="})
 @ContextConfiguration(initializers = SpatialQueryBenchmark.OwnedDatabaseOnly.class)
 class SpatialQueryBenchmark {
   // Fail before DataSource/Flyway creation, rather than after Spring has connected to a database.

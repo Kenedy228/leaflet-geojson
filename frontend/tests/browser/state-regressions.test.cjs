@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const AxeBuilder = require("@axe-core/playwright").default;
 const {
-  editor,
+  openMap,
   layerURL,
   until,
   assertEventually,
@@ -30,7 +30,7 @@ for (const layer of ["points", "roads", "polygons"]) {
       ? "[data-point-id]"
       : `[data-layer="${layer}"].leaflet-interactive`;
   test(`${layer}: hidden pending layer stays hidden and reverse responses preserve newest request`, async (t) => {
-    const { page } = await editor(browser, t);
+    const { page } = await openMap(browser, t);
     const first = gate();
     let calls = 0;
     await page.route(layerURL(layer), async (route) => {
@@ -71,7 +71,7 @@ for (const layer of ["points", "roads", "polygons"]) {
     }
   });
   test(`${layer}: a delayed response cannot make an unchecked layer visible`, async (t) => {
-    const { page } = await editor(browser, t);
+    const { page } = await openMap(browser, t);
     const delayed = gate();
     await page.route(layerURL(layer), async (route) => {
       const response = await route.fetch();
@@ -93,7 +93,7 @@ for (const layer of ["points", "roads", "polygons"]) {
   });
   for (const failure of ["offline", "invalid JSON"]) {
     test(`${layer}: ${failure} is visible and retry reloads real geometry`, async (t) => {
-      const { page } = await editor(browser, t);
+      const { page } = await openMap(browser, t);
       await page.route(layerURL(layer), (route) =>
         failure === "offline"
           ? route.abort("internetdisconnected")
@@ -121,7 +121,7 @@ for (const layer of ["points", "roads", "polygons"]) {
 }
 
 test("draft discard removes only its row; mode switches preserve later draft and do not create phantom points", async (t) => {
-  const { page } = await editor(browser, t);
+  const { page } = await openMap(browser, t);
   await points(page);
   await drafts(page, ["Удалить", "Сохранить"]);
   await page.locator(".change-add-point-name .drop-new-point").first().click();
@@ -168,7 +168,7 @@ test("draft discard removes only its row; mode switches preserve later draft and
 
 for (const reset of ["reset", "hide points", "leave distance"]) {
   test(`pending distance cannot restore selection or lines after ${reset}`, async (t) => {
-    const { page } = await editor(browser, t);
+    const { page } = await openMap(browser, t);
     await points(page);
     await page.locator(".points-distance-control").check();
     for (let i = 0; i < 2; i++)
@@ -206,7 +206,7 @@ for (const reset of ["reset", "hide points", "leave distance"]) {
 }
 
 test("recalculation after reset preserves the new ordered point snapshot when old response arrives last", async (t) => {
-  const { page } = await editor(browser, t);
+  const { page } = await openMap(browser, t);
   await points(page);
   await page.locator(".points-distance-control").check();
   const markers = page.locator('[data-point-id^="osm:"]');
@@ -250,7 +250,7 @@ test("recalculation after reset preserves the new ordered point snapshot when ol
 });
 
 test("375px viewport keeps map and attribution visible, supports keyboard controls and has no axe violations", async (t) => {
-  const { page } = await editor(browser, t, {
+  const { page } = await openMap(browser, t, {
     viewport: { width: 375, height: 812 },
     isMobile: true,
     hasTouch: true,
@@ -293,7 +293,7 @@ test("375px viewport keeps map and attribution visible, supports keyboard contro
 });
 
 test("real map click creates one draft only while add mode is enabled", async (t) => {
-  const { page } = await editor(browser, t);
+  const { page } = await openMap(browser, t);
   const map = page.locator("#map");
   const box = await map.boundingBox();
   assert.ok(box);

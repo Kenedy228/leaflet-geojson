@@ -6,7 +6,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.github.gis.controllers.OSMController;
 import com.github.gis.geo.SpatialService;
 import com.github.gis.points.PointService;
-import com.github.gis.security.EditingAccess;
 import com.github.gis.security.SecurityConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,7 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @WebMvcTest(
     controllers = OSMController.class,
     properties = "CORS_ALLOWED_ORIGINS= http://localhost:5173 , https://viewer.example.test ")
-@Import({SecurityConfiguration.class, EditingAccess.class})
+@Import(SecurityConfiguration.class)
 class ConfiguredCorsTests {
   @Autowired MockMvc mvc;
   @MockitoBean SpatialService spatial;
@@ -47,7 +46,18 @@ class ConfiguredCorsTests {
   }
 
   @Test
-  void permitsJsonPostAndDeletePreflights() throws Exception {
+  void allowsDistancePreflightButNeverAllowsCrossOriginWrites() throws Exception {
+    var origin = "http://localhost:5173";
+    mvc.perform(
+            options("/api/v1/osm/distances")
+                .header("Origin", origin)
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "content-type"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Access-Control-Allow-Origin", origin))
+        .andExpect(header().string("Access-Control-Allow-Methods", "POST"))
+        .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+
     for (String method : new String[] {"POST", "DELETE"}) {
       String path =
           method.equals("POST")
@@ -55,26 +65,29 @@ class ConfiguredCorsTests {
               : "/api/v1/osm/points/user:00000000-0000-0000-0000-000000000001";
       mvc.perform(
               options(path)
-                  .header("Origin", "http://localhost:5173")
+                  .header("Origin", origin)
                   .header("Access-Control-Request-Method", method)
-                  .header("Access-Control-Request-Headers", "content-type"))
-          .andExpect(status().isOk())
-          .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
-          .andExpect(header().string("Access-Control-Allow-Methods", "GET,POST,DELETE"))
-          .andExpect(header().string("Access-Control-Allow-Headers", "content-type"))
-          .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+                  .header("Access-Control-Request-Headers", "x-geoatlas-write"))
+          .andExpect(status().isForbidden())
+          .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+      mvc.perform(
+              request(org.springframework.http.HttpMethod.valueOf(method), path)
+                  .header("Origin", origin)
+                  .header("X-Geoatlas-Write", "1"))
+          .andExpect(status().isForbidden())
+          .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
     }
   }
 
   @Test
   void rejectsUnexpectedMethodAndHeader() throws Exception {
     mvc.perform(
-            options("/api/v1/osm/points/add")
+            options("/api/v1/osm/distances")
                 .header("Origin", "http://localhost:5173")
                 .header("Access-Control-Request-Method", "PATCH"))
         .andExpect(status().isForbidden());
     mvc.perform(
-            options("/api/v1/osm/points/add")
+            options("/api/v1/osm/distances")
                 .header("Origin", "http://localhost:5173")
                 .header("Access-Control-Request-Method", "POST")
                 .header("Access-Control-Request-Headers", "X-Untrusted"))
