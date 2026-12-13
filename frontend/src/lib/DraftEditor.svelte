@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { AppModel } from "./model.svelte";
   let { model }: { model: AppModel } = $props();
-  let lat = $state("52.339203");
-  let lng = $state("35.350871");
+  let lat = $derived(model.city.center[0].toFixed(4));
+  let lng = $derived(model.city.center[1].toFixed(4));
   function addCoordinates(event: SubmitEvent) {
     event.preventDefault();
     if (!lat.trim() || !lng.trim()) {

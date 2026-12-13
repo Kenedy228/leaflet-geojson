@@ -1,13 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import { AppModel } from "../model.svelte";
 import { Api, ApiError, decodeItems, decodeDistance } from "../api";
+import { cities } from "../cities";
 import type { GeoItem } from "../types";
 const point: GeoItem = {
   id: "user:00000000-0000-0000-0000-000000000001",
   source: "user",
   name: "A",
-  geojson: { type: "Point", coordinates: [35, 52] },
+  geojson: { type: "Point", coordinates: [49.1055, 55.8] },
 };
+function modelWithView(api: Api) {
+  const model = new AppModel(api);
+  model.setViewport({ bbox: cities.kazan.bbox, zoom: 14 });
+  model.cancelViewportRefresh();
+  return model;
+}
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((r) => {
@@ -26,7 +33,7 @@ describe("reactive application state", () => {
     const d = deferred<GeoItem[]>();
     const api = new Api();
     vi.spyOn(api, "layer").mockReturnValue(d.promise);
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     const loading = m.toggleLayer("points", true);
     await m.toggleLayer("points", false);
     d.resolve([point]);
@@ -39,28 +46,28 @@ describe("reactive application state", () => {
     const api = new Api();
     vi.spyOn(api, "session").mockResolvedValue(session);
     const save = vi.spyOn(api, "save").mockReturnValue(d.promise);
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     await m.refreshSession();
     m.setAddMode(true);
-    m.addDraft(52, 35);
+    m.addDraft(55.8, 49.1055);
     const id = m.drafts[0]!.id;
     const pending = m.save();
     m.renameDraft(id, "changed");
-    m.addDraft(53, 36);
+    m.addDraft(55.81, 49.11);
     void m.save();
     await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(save.mock.calls[0]![0][0]!.name).toBe("Новая точка");
     d.resolve([point]);
     await pending;
     expect(m.drafts).toHaveLength(1);
-    expect(m.drafts[0]!.lat).toBe(53);
+    expect(m.drafts[0]!.lat).toBe(55.81);
     m.destroy();
   });
   it("invalidates pending distance immediately when selection changes", async () => {
     const d = deferred<{ lines: []; totalDistance: number }>();
     const api = new Api();
     vi.spyOn(api, "distance").mockReturnValue(d.promise);
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     m.layers.points.visible = true;
     m.setDistanceMode(true);
     m.clickPoint(point);
@@ -80,10 +87,10 @@ describe("reactive application state", () => {
     vi.spyOn(api, "logout").mockImplementation(async () => {
       vi.mocked(api.session).mockResolvedValue({ ...session, can_edit: false });
     });
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     await m.refreshSession();
     m.setAddMode(true);
-    m.addDraft(52, 35);
+    m.addDraft(55.8, 49.1055);
     await m.save();
     m.setAddMode(false);
     expect(m.drafts).toHaveLength(1);
@@ -100,7 +107,7 @@ describe("reactive application state", () => {
       vi.spyOn(api, "remove").mockRejectedValue(
         new ApiError(status, "Cannot delete"),
       );
-      const m = new AppModel(api);
+      const m = modelWithView(api);
       await m.refreshSession();
       m.layers.points.visible = true;
       m.layers.points.data = [point];
@@ -119,11 +126,11 @@ describe("reactive application state", () => {
     vi.spyOn(api, "session").mockResolvedValue(session);
     vi.spyOn(api, "save").mockResolvedValue([point]);
     vi.spyOn(api, "remove").mockResolvedValue(undefined);
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     await m.refreshSession();
     const loading = m.toggleLayer("points", true);
     m.setAddMode(true);
-    m.addDraft(52, 35);
+    m.addDraft(55.8, 49.1055);
     await m.save();
     d.resolve([]);
     await loading;
@@ -185,10 +192,10 @@ describe("authoritative refresh races", () => {
     vi.spyOn(api, "logout").mockImplementation(async () => {
       get.mockResolvedValue({ ...session, can_edit: false });
     });
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     await m.refreshSession();
     m.setAddMode(true);
-    m.addDraft(52, 35);
+    m.addDraft(55.8, 49.1055);
     get.mockReturnValueOnce(old.promise);
     const pending = m.save();
     await m.logout();
@@ -206,7 +213,7 @@ describe("authoritative refresh races", () => {
       .spyOn(api, "session")
       .mockReturnValueOnce(old.promise)
       .mockResolvedValue({ ...session, can_edit: false });
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     const first = m.refreshSession().catch(() => undefined);
     await m.refreshSession();
     old.resolve(session);
@@ -221,11 +228,11 @@ describe("authoritative refresh races", () => {
     vi.spyOn(api, "save").mockResolvedValue([point]);
     vi.spyOn(api, "remove").mockResolvedValue(undefined);
     const get = vi.spyOn(api, "layer").mockResolvedValue([]);
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     await m.refreshSession();
     await m.toggleLayer("points", true);
     m.setAddMode(true);
-    m.addDraft(52, 35);
+    m.addDraft(55.8, 49.1055);
     await m.save();
     expect(m.points).toHaveLength(1);
     await m.toggleLayer("points", false);
@@ -255,10 +262,10 @@ describe("logout and rejected write preflight", () => {
       });
       const save = vi.spyOn(api, "save").mockResolvedValue([point]);
       const remove = vi.spyOn(api, "remove").mockResolvedValue(undefined);
-      const m = new AppModel(api);
+      const m = modelWithView(api);
       await m.refreshSession();
       m.setAddMode(true);
-      m.addDraft(52, 35);
+      m.addDraft(55.8, 49.1055);
       m.setAddMode(false);
       m.clickPoint(point);
       get
@@ -290,44 +297,49 @@ describe("viewport layer loading", () => {
       .spyOn(api, "layer")
       .mockReturnValueOnce(old.promise)
       .mockResolvedValue([]);
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     const first = m.toggleLayer("points", true);
     m.access = session;
     m.setAddMode(true);
-    m.addDraft(52, 35);
+    m.addDraft(55.8, 49.1055);
     m.setDistanceMode(true);
     m.clickPoint(point);
     const snapshot = JSON.parse(JSON.stringify(m.selected[0]));
-    m.setViewport({ bbox: [30, 50, 40, 60], zoom: 10 });
+    m.layers.roads.visible = false;
+    m.layers.polygons.visible = false;
+    m.setViewport({ bbox: [49.08, 55.78, 49.13, 55.82], zoom: 10 });
     expect(get.mock.calls[0]?.[1]?.aborted).toBe(true);
-    m.setViewport({ bbox: [40, 50, 50, 60], zoom: 11 });
+    m.setViewport({ bbox: [49.11, 55.78, 49.14, 55.82], zoom: 11 });
     await vi.advanceTimersByTimeAsync(150);
     expect(get).toHaveBeenCalledTimes(2);
     expect(get.mock.calls[1]?.[2]).toEqual({
-      bbox: [40, 50, 50, 60],
+      bbox: [49.11, 55.78, 49.14, 55.82],
       zoom: 11,
     });
     old.resolve([point]);
     await first;
     expect(m.layers.points.data).toEqual([]);
-    expect(m.viewport).toEqual({ bbox: [40, 50, 50, 60], zoom: 11 });
+    expect(m.viewport).toEqual({
+      bbox: [49.11, 55.78, 49.14, 55.82],
+      zoom: 11,
+    });
     expect(m.points).toEqual([]);
     expect(m.selected[0]).toEqual(snapshot);
     expect(m.drafts).toHaveLength(1);
     m.destroy();
     vi.useRealTimers();
   });
-  it("filters saved overlays by a wrapped viewport and cancels pending refresh on destroy", async () => {
+  it("filters saved overlays outside the active city and cancels pending refresh on destroy", async () => {
     vi.useFakeTimers();
     const api = new Api();
     const get = vi.spyOn(api, "layer").mockResolvedValue([]);
     vi.spyOn(api, "session").mockResolvedValue(session);
     vi.spyOn(api, "save").mockResolvedValue([point]);
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     await m.refreshSession();
     await m.toggleLayer("points", true);
     m.setAddMode(true);
-    m.addDraft(52, 35);
+    m.addDraft(55.8, 49.1055);
     await m.save();
     expect(m.points).toHaveLength(1);
     m.setViewport({ bbox: [170, -70, -170, 70], zoom: 4 });
@@ -343,7 +355,7 @@ describe("viewport layer loading", () => {
       .spyOn(api, "layer")
       .mockRejectedValueOnce(new ApiError(413, "Приблизьте карту."))
       .mockResolvedValue([]);
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     await m.toggleLayer("roads", true);
     expect(m.layers.roads.error).toBe("Приблизьте карту.");
     expect(m.layers.roads.data).toEqual([]);
@@ -362,14 +374,14 @@ describe("editor scope transitions", () => {
       get.mockResolvedValue({ ...session, can_edit: false });
     });
     const layer = vi.spyOn(api, "layer").mockResolvedValue([point]);
-    return { api, get, layer, m: new AppModel(api) };
+    return { api, get, layer, m: modelWithView(api) };
   }
   it("locks immediately during logout and preserves public map and route state", async () => {
     const { m, get } = setup();
     await m.refreshSession();
     await m.toggleLayer("points", true);
     m.setAddMode(true);
-    m.addDraft(52, 35);
+    m.addDraft(55.8, 49.1055);
     m.setDistanceMode(true);
     m.clickPoint(point);
     m.distance = { lines: [], totalDistance: 42 };
@@ -398,7 +410,7 @@ describe("editor scope transitions", () => {
     const { m, get } = setup();
     await m.refreshSession();
     m.setAddMode(true);
-    m.addDraft(52, 35);
+    m.addDraft(55.8, 49.1055);
     m.setAddMode(false);
     m.clickPoint(point);
     get.mockResolvedValue({ ...session, can_edit: false });
@@ -415,13 +427,13 @@ describe("editor scope transitions", () => {
     vi.mocked(api.logout).mockRejectedValueOnce(new Error("offline"));
     await m.refreshSession();
     m.setAddMode(true);
-    m.addDraft(52, 35);
+    m.addDraft(55.8, 49.1055);
     await m.logout();
     expect(m.logoutFailed).toBe(true);
     expect(m.canEdit).toBe(false);
     expect(m.drafts).toEqual([]);
     m.setAddMode(true);
-    m.addDraft(52, 35);
+    m.addDraft(55.8, 49.1055);
     expect(m.addMode).toBe(false);
     expect(m.drafts).toEqual([]);
     await m.recheckSession();
@@ -438,7 +450,7 @@ describe("editor scope transitions", () => {
     await m.refreshSession();
     await m.toggleLayer("points", true);
     m.setAddMode(true);
-    m.addDraft(52, 35);
+    m.addDraft(55.8, 49.1055);
     const saving = m.save();
     await vi.waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
     await m.logout();
@@ -449,8 +461,10 @@ describe("editor scope transitions", () => {
     expect(m.savingIds).toEqual([]);
     expect(m.savePending).toBe(false);
     expect(m.canEdit).toBe(false);
-    await vi.waitFor(() => expect(layer).toHaveBeenCalledTimes(2));
-    expect(m.points).toEqual([point]);
+    await vi.waitFor(() => {
+      expect(layer).toHaveBeenCalledTimes(2);
+      expect(m.points).toEqual([point]);
+    });
     m.destroy();
   });
   it("does not erase a public route when a sent delete completes after logout", async () => {
@@ -480,7 +494,7 @@ describe("editor scope recovery races", () => {
     const api = new Api();
     vi.spyOn(api, "session").mockResolvedValue(session);
     vi.spyOn(api, "logout").mockResolvedValue(undefined);
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     await m.refreshSession();
     await m.logout();
     expect(m.logoutFailed).toBe(true);
@@ -491,7 +505,7 @@ describe("editor scope recovery races", () => {
     const api = new Api();
     const pending = deferred<typeof session>();
     const get = vi.spyOn(api, "session").mockReturnValue(pending.promise);
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     const first = m.recheckSession();
     const second = m.recheckSession();
     expect(get).toHaveBeenCalledTimes(1);
@@ -515,17 +529,20 @@ describe("editor scope recovery races", () => {
       .spyOn(api, "save")
       .mockReturnValueOnce(old.promise)
       .mockReturnValueOnce(current.promise);
-    const m = new AppModel(api);
+    const m = modelWithView(api);
     await m.refreshSession();
     m.setAddMode(true);
-    m.addDraft(52, 35);
+    m.addDraft(55.8, 49.1055);
     const first = m.save();
     await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
     await m.logout();
+    expect(m.canSwitchCity).toBe(false);
+    m.switchCity("samara", true);
+    expect(m.cityId).toBe("kazan");
     get.mockResolvedValue(session);
     await m.refreshSession();
     m.setAddMode(true);
-    m.addDraft(53, 36);
+    m.addDraft(55.81, 49.11);
     const id = m.drafts[0]!.id;
     const second = m.save();
     await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
@@ -533,10 +550,11 @@ describe("editor scope recovery races", () => {
     await first;
     expect(m.savePending).toBe(true);
     expect(m.savingIds).toEqual([id]);
-    expect(m.drafts[0]?.lat).toBe(53);
+    expect(m.drafts[0]?.lat).toBe(55.81);
     current.resolve([point]);
     await second;
     expect(m.savePending).toBe(false);
+    expect(m.canSwitchCity).toBe(true);
     m.destroy();
   });
 });
@@ -544,10 +562,10 @@ describe("editor scope recovery races", () => {
 it("hides editing on an unavailable session check without discarding recoverable drafts", async () => {
   const api = new Api();
   const get = vi.spyOn(api, "session").mockResolvedValue(session);
-  const m = new AppModel(api);
+  const m = modelWithView(api);
   await m.refreshSession();
   m.setAddMode(true);
-  m.addDraft(52, 35);
+  m.addDraft(55.8, 49.1055);
   get.mockRejectedValueOnce(new Error("offline"));
   await m.recheckSession();
   expect(m.canEdit).toBe(false);

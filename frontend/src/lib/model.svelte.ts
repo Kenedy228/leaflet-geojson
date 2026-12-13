@@ -1,4 +1,5 @@
 import { Api, ApiError, coordinate } from "./api";
+import { cities, cityViewports, defaultCity, type CityId } from "./cities";
 import type {
   DistanceResult,
   Draft,
@@ -14,7 +15,7 @@ interface LayerState {
   data: GeoItem[];
 }
 const layer = (): LayerState => ({
-  visible: false,
+  visible: true,
   loading: false,
   error: "",
   data: [],
@@ -50,9 +51,14 @@ export class AppModel {
   saveStatus = $state("");
   deletePending = $state(false);
   deleteStatus = $state("");
+  private pendingWrites = $state(0);
   private confirmed = $state<GeoItem[]>([]);
   private deleted = $state<string[]>([]);
-  viewport = $state<Viewport>({ bbox: [-180, -90, 180, 90], zoom: 22 });
+  cityId = $state<CityId>(defaultCity);
+  viewport = $state.raw<Viewport | null>(null);
+  private queryViewports = $derived(
+    this.viewport ? cityViewports(this.viewport, this.city) : [],
+  );
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
   private sequence = 0;
   private alive = true;
@@ -69,6 +75,24 @@ export class AppModel {
   private editorVersion = 0;
   private checkingSession = false;
   constructor(private api = new Api()) {}
+  get city() {
+    return cities[this.cityId];
+  }
+  get canSwitchCity() {
+    return this.pendingWrites === 0;
+  }
+  switchCity(id: CityId, discardDrafts: boolean) {
+    if (
+      id === this.cityId ||
+      !this.canSwitchCity ||
+      (this.drafts.length && !discardDrafts)
+    )
+      return;
+    this.setViewport(null);
+    this.clearEditorState();
+    this.setDistanceMode(false);
+    this.cityId = id;
+  }
   get canEdit() {
     return this.access.can_edit && !this.accessPending && !this.logoutFailed;
   }
@@ -105,7 +129,7 @@ export class AppModel {
     }
   }
   get points() {
-    if (!this.layers.points.visible) return [];
+    if (!this.layers.points.visible || !this.queryViewports.length) return [];
     const items: Record<string, GeoItem> = Object.fromEntries(
       this.layers.points.data.map((p) => [p.id, p]),
     );
@@ -115,16 +139,16 @@ export class AppModel {
     this.deleted.forEach((id) => {
       delete items[id];
     });
-    const [west, south, east, north] = this.viewport.bbox;
     return Object.values(items).filter((point) => {
       if (point.geojson.type !== "Point") return false;
       const [lng, lat] = point.geojson.coordinates;
       return (
         lng !== undefined &&
         lat !== undefined &&
-        lat >= south &&
-        lat <= north &&
-        (west <= east ? lng >= west && lng <= east : lng >= west || lng <= east)
+        this.queryViewports.some(
+          ({ bbox: [west, south, east, north] }) =>
+            lng >= west && lng <= east && lat >= south && lat <= north,
+        )
       );
     });
   }
@@ -155,23 +179,24 @@ export class AppModel {
       throw error;
     }
   }
-  setViewport(viewport: Viewport) {
+  setViewport(viewport: Viewport | null) {
     if (
       !this.alive ||
       JSON.stringify(this.viewport) === JSON.stringify(viewport)
     )
       return;
-    this.viewport = { bbox: [...viewport.bbox], zoom: viewport.zoom };
+    this.viewport = viewport;
+    const hasView = this.queryViewports.length > 0;
     clearTimeout(this.viewportTimer);
     for (const name of Object.keys(this.layers) as LayerName[]) {
       this.requests[name]?.abort();
       this.versions[name]++;
       this.layers[name].data = [];
       this.layers[name].error = "";
-      this.layers[name].loading = this.layers[name].visible;
+      this.layers[name].loading = hasView && this.layers[name].visible;
     }
     const versions = { ...this.versions };
-    if (Object.values(this.layers).some((state) => state.visible))
+    if (hasView && Object.values(this.layers).some((state) => state.visible))
       this.viewportTimer = setTimeout(() => {
         this.viewportTimer = undefined;
         for (const name of Object.keys(this.layers) as LayerName[])
@@ -204,7 +229,8 @@ export class AppModel {
       this.setDistanceMode(false);
       this.deleteTarget = null;
     }
-    if (!visible) return;
+    const viewports = this.queryViewports;
+    if (!visible || !viewports.length) return;
     // Only writes confirmed after this GET began may overlay its result.
     const priorConfirmed = this.confirmed.map((point) => point.id);
     const priorDeleted = [...this.deleted];
@@ -212,10 +238,13 @@ export class AppModel {
     this.requests[name] = request;
     state.loading = true;
     try {
-      const data = await this.api.layer(name, request.signal, {
-        bbox: [...this.viewport.bbox],
-        zoom: this.viewport.zoom,
-      });
+      const data = (
+        await Promise.all(
+          viewports.map((viewport) =>
+            this.api.layer(name, request.signal, viewport),
+          ),
+        )
+      ).flat();
       if (this.alive && this.versions[name] === version && state.visible) {
         state.data = data;
         if (name === "points") {
@@ -259,6 +288,12 @@ export class AppModel {
       this.saveStatus = "Укажите допустимые координаты WGS84.";
       return;
     }
+    const [west, south, east, north] = this.city.bbox;
+    if (lng < west || lng > east || lat < south || lat > north) {
+      this.saveStatus = "Точка должна находиться в границах выбранного города.";
+      return;
+    }
+    this.saveStatus = "";
     this.drafts.push({
       id: `draft:${++this.sequence}`,
       name: "Новая точка",
@@ -344,6 +379,7 @@ export class AppModel {
     let sent = false;
     const snapshot = this.drafts.map((d) => ({ ...d }));
     const sentIds = snapshot.map((d) => d.id);
+    this.pendingWrites++;
     this.savePending = true;
     this.savingIds = sentIds;
     this.saveStatus = "Сохранение точек…";
@@ -382,6 +418,7 @@ export class AppModel {
         }
       }
     } finally {
+      this.pendingWrites--;
       if (this.alive && version === this.editorVersion) {
         this.savePending = false;
         this.savingIds = [];
@@ -399,6 +436,7 @@ export class AppModel {
     const version = this.editorVersion;
     let sent = false;
     const id = this.deleteTarget.id;
+    this.pendingWrites++;
     this.deletePending = true;
     this.deleteStatus = "Удаление точки…";
     try {
@@ -438,6 +476,7 @@ export class AppModel {
         }
       }
     } finally {
+      this.pendingWrites--;
       if (this.alive && version === this.editorVersion)
         this.deletePending = false;
     }

@@ -42,7 +42,7 @@ async function assertEventually(check, message) {
     }
   }
 }
-async function editor(browser, t, options = {}) {
+async function editor(browser, t, { initialLayers = false, ...options } = {}) {
   const context = await browser.newContext(options);
   t.after(() => context.close());
   const token = await (
@@ -73,6 +73,11 @@ async function editor(browser, t, options = {}) {
   await page.locator("#map.leaflet-container").waitFor();
   await page.locator(".access-logout").waitFor();
   await until(() => page.locator(".add-point-control input").isEnabled(), true);
+  if (!initialLayers) {
+    for (const layer of Object.keys(layerURLs)) {
+      await page.locator(`.${layer}-control`).uncheck();
+    }
+  }
   return { context, page };
 }
 async function drafts(page, names) {
@@ -82,10 +87,10 @@ async function drafts(page, names) {
     // Use the public keyboard equivalent; stored points may cover any map pixel.
     await page
       .getByLabel("Широта", { exact: true })
-      .fill(String(52.333 + count * 0.0005));
+      .fill(String(55.798 + count * 0.0005));
     await page
       .getByLabel("Долгота", { exact: true })
-      .fill(String(35.342 + count * 0.0007));
+      .fill(String(49.101 + count * 0.0007));
     await page.getByRole("button", { name: "Добавить по координатам" }).focus();
     await page.keyboard.press("Enter");
     await until(
@@ -101,12 +106,17 @@ async function save(page) {
   );
   await page.locator(".add-point-save").click();
   const result = await response;
-  await assertEventually(async () => {
-    const rows = await page.locator(".change-add-point-name").count();
-    assert.ok(
-      rows === 0 || !(await page.locator(".add-point-save").isDisabled()),
-    );
-  });
+  await page.waitForFunction(
+    () => {
+      const button = document.querySelector(".add-point-save");
+      return (
+        !document.querySelector(".change-add-point-name") ||
+        (button instanceof HTMLButtonElement && !button.disabled)
+      );
+    },
+    null,
+    { timeout: 10000 },
+  );
   return result;
 }
 async function points(page) {

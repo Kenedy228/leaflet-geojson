@@ -10,7 +10,7 @@ const point: GeoItem = {
   id: "osm:9007199254740993",
   source: "osm",
   name: "<img src=x onerror=alert(1)>",
-  geojson: { type: "Point", coordinates: [35.350871, 52.339203] },
+  geojson: { type: "Point", coordinates: [49.1055, 55.8] },
 };
 
 afterEach(() => {
@@ -175,7 +175,7 @@ describe("Leaflet component lifecycle", () => {
       geojson: { type: "Point", coordinates: [-179, 0] },
     };
     model.layers.points.visible = true;
-    model.layers.points.data = [canonical];
+    vi.spyOn(model, "points", "get").mockReturnValue([canonical]);
     model.access = {
       editing_enabled: true,
       can_edit: true,
@@ -285,8 +285,9 @@ describe("Leaflet component lifecycle", () => {
       csrf_token: "token",
     };
     model.setAddMode(true);
+    const addDraft = vi.spyOn(model, "addDraft");
     map.fire("click", { latlng: L.latLng(0, 541) });
-    expect(model.drafts.at(-1)?.lng).toBe(-179);
+    expect(addDraft).toHaveBeenCalledWith(0, -179);
     await unmount(component);
     await vi.advanceTimersByTimeAsync(150);
     expect(map.listens("moveend")).toBe(false);
@@ -306,7 +307,8 @@ describe("Leaflet component lifecycle", () => {
     const api = new Api();
     const get = vi.spyOn(api, "layer").mockResolvedValue([]);
     const model = new AppModel(api);
-    await model.toggleLayer("roads", true);
+    model.layers.points.visible = false;
+    model.layers.polygons.visible = false;
     const bounds = vi
       .spyOn(L.Map.prototype, "getBounds")
       .mockReturnValue(L.latLngBounds([50, 170], [60, 190]));
@@ -317,18 +319,21 @@ describe("Leaflet component lifecycle", () => {
     flushSync();
     expect(model.viewport).toEqual({ bbox: [170, 50, -170, 60], zoom: 8 });
     await vi.advanceTimersByTimeAsync(150);
-    expect(get).toHaveBeenCalledTimes(2);
+    expect(get).not.toHaveBeenCalled();
     const instance = bounds.mock.instances[0] as L.Map;
-    bounds.mockReturnValue(L.latLngBounds([40, 30], [50, 40]));
+    bounds.mockReturnValue(L.latLngBounds([55.78, 49.08], [55.83, 49.13]));
     zoom.mockReturnValue(9);
     instance.fire("moveend");
     instance.fire("zoomend");
-    expect(model.viewport).toEqual({ bbox: [30, 40, 40, 50], zoom: 9 });
+    expect(model.viewport).toEqual({
+      bbox: [49.08, 55.78, 49.13, 55.83],
+      zoom: 9,
+    });
     await unmount(component);
     expect(instance.listens("moveend")).toBe(false);
     expect(instance.listens("zoomend")).toBe(false);
     await vi.advanceTimersByTimeAsync(150);
-    expect(get).toHaveBeenCalledTimes(2);
+    expect(get).not.toHaveBeenCalled();
     model.destroy();
     vi.useRealTimers();
   });
@@ -347,12 +352,15 @@ describe("Leaflet component lifecycle", () => {
       value: true,
       configurable: true,
     });
+    vi.spyOn(L.Map.prototype, "getSize").mockImplementation(() =>
+      L.point(800, 600),
+    );
     const remove = vi.spyOn(L.Map.prototype, "remove");
     const target = document.createElement("div");
     document.body.append(target);
     const model = new AppModel();
     model.layers.points.visible = true;
-    model.layers.points.data = [point];
+    vi.spyOn(model, "points", "get").mockReturnValue([point]);
     const first = mount(LeafletMap, { target, props: { model } });
     flushSync();
     const marker = target.querySelector("[data-point-id]");

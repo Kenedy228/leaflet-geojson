@@ -1,10 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
-const { randomUUID } = require("node:crypto");
 const {
   editor,
-  baseURL,
   layerURL,
   until,
   assertEventually,
@@ -67,12 +65,15 @@ for (const layer of ["points", "roads", "polygons"]) {
       .locator("#map")
       .evaluate((map) => map.clientWidth);
     // Web Mercator spans 360 longitude degrees over 256 * 2^zoom CSS pixels.
-    const expectedWidth = (mapWidth * 360) / (256 * 2 ** initial.zoom);
+    const expectedWidth = Math.min(
+      49.155 - 49.06,
+      (mapWidth * 360) / (256 * 2 ** initial.zoom),
+    );
     assert.ok(
       Math.abs(initial.bbox[2] - initial.bbox[0] - expectedWidth) < 1e-6,
     );
-    assert.ok(initial.bbox[0] < 35.35 && initial.bbox[2] > 35.35);
-    assert.ok(initial.bbox[1] < 52.339 && initial.bbox[3] > 52.339);
+    assert.ok(initial.bbox[0] < 49.1055 && initial.bbox[2] > 49.1055);
+    assert.ok(initial.bbox[1] < 55.8 && initial.bbox[3] > 55.8);
 
     const pannedRequest = nextLayerRequest(page, layer);
     await panRight(page);
@@ -80,7 +81,7 @@ for (const layer of ["points", "roads", "polygons"]) {
     assert.equal(panned.zoom, initial.zoom);
     assert.ok(panned.bbox[0] > initial.bbox[0]);
     assert.ok(panned.bbox[2] > initial.bbox[2]);
-    assert.ok(Math.abs(panned.bbox[2] - panned.bbox[0] - expectedWidth) < 1e-6);
+    assert.ok(panned.bbox[2] - panned.bbox[0] <= expectedWidth + 1e-6);
     await paths(page, layer).first().waitFor();
 
     const zoomedRequest = nextLayerRequest(page, layer);
@@ -88,7 +89,11 @@ for (const layer of ["points", "roads", "polygons"]) {
     const zoomed = spatialQuery(await zoomedRequest);
     assert.equal(zoomed.zoom, panned.zoom + 1);
     assert.ok(
-      Math.abs(zoomed.bbox[2] - zoomed.bbox[0] - expectedWidth / 2) < 1e-6,
+      Math.abs(
+        zoomed.bbox[2] -
+          zoomed.bbox[0] -
+          (mapWidth * 360) / (256 * 2 ** zoomed.zoom),
+      ) < 1e-6,
     );
     assert.ok(zoomed.bbox[1] > panned.bbox[1]);
     assert.ok(zoomed.bbox[3] < panned.bbox[3]);
@@ -206,162 +211,33 @@ test("viewport reload keeps unsaved drafts and the calculated ordered selection 
   assert.equal(await page.locator("[data-distance-line]").count(), 1);
 });
 
-test("crossing the dateline renders canonical points, drafts, GeoJSON and distance in the visible world copy", async (t) => {
-  const { context, page } = await editor(browser, t);
-  const session = await (
-    await context.request.get(baseURL + "/api/v1/session")
-  ).json();
-  const headers = { [session.csrf_header]: session.csrf_token };
-  const name = "Точка через антимеридиан " + randomUUID();
-  const created = await context.request.post(
-    baseURL + "/api/v1/osm/points/add",
-    {
-      headers,
-      data: [
-        { name, lng: -179, lat: 52.339 },
-        { name: name + " запад", lng: 179, lat: 52.5 },
-      ],
-    },
-  );
-  assert.equal(created.status(), 201);
-  const ids = (await created.json()).points.map((point) => point.id);
-  try {
-    await points(page);
-    let query;
-    for (let zoom = 13; zoom > 4; zoom--) {
-      const requested = nextLayerRequest(page, "points");
-      await page.locator(".leaflet-control-zoom-out").click();
-      query = spatialQuery(await requested);
-      assert.equal(query.zoom, zoom - 1);
-    }
-    // Leaflet's public Shift+Arrow shortcut pans three keyboard steps (240px).
-    // Follow actual emitted bounds until the map center passes +180 longitude.
-    for (let step = 0; step < 12; step++) {
-      const requested = nextLayerRequest(page, "points");
-      await page.locator("#map").focus();
-      await page.keyboard.press("Shift+ArrowRight");
-      query = spatialQuery(await requested);
-      if (
-        query.bbox[0] > query.bbox[2] &&
-        (query.bbox[0] + query.bbox[2] + 360) / 2 > 180
-      )
-        break;
-    }
-    assert.ok(
-      query.bbox[0] > query.bbox[2],
-      "The requested viewport crosses the dateline",
-    );
-    assert.ok(
-      (query.bbox[0] + query.bbox[2] + 360) / 2 > 180,
-      "The displayed world copy has crossed +180",
-    );
-
-    async function insideMap(locator) {
-      await assertEventually(async () => {
-        const map = await page.locator("#map").boundingBox();
-        const object = await locator.boundingBox();
-        assert.ok(map && object && object.width > 0 && object.height > 0);
-        assert.ok(
-          object.x >= map.x && object.x + object.width <= map.x + map.width,
-        );
-        assert.ok(
-          object.y >= map.y && object.y + object.height <= map.y + map.height,
-        );
-      });
-    }
-    const marker = page.locator(`[data-point-id="${ids[0]}"]`);
-    await marker.waitFor();
-    await insideMap(marker);
-    await activate(marker);
-    assert.match(
-      await page.locator(".leaflet-popup-content").last().textContent(),
-      /Точка через антимеридиан/,
-    );
-
-    for (const [layer, geojson] of [
-      [
-        "roads",
-        {
-          type: "LineString",
-          coordinates: [
-            [-179.2, 52.2],
-            [-178.8, 52.4],
-          ],
-        },
-      ],
-      [
-        "polygons",
-        {
-          type: "Polygon",
-          coordinates: [
-            [
-              [-179.2, 52.2],
-              [-178.8, 52.2],
-              [-178.8, 52.4],
-              [-179.2, 52.4],
-              [-179.2, 52.2],
-            ],
-          ],
-        },
-      ],
-    ]) {
-      await page.route(layerURL(layer), (route) =>
-        route.fulfill({
-          json: [
-            { id: "osm:900001", name: "Объект через антимеридиан", geojson },
-          ],
-        }),
-      );
-      await page.locator(`.${layer}-control`).check();
-      await paths(page, layer).first().waitFor();
-      await insideMap(paths(page, layer).first());
-      await activate(paths(page, layer).first());
-      assert.match(
-        await page.locator(".leaflet-popup-content").last().textContent(),
-        /Объект через антимеридиан/,
-      );
-    }
-
-    await page.locator(".add-point-control input").check();
-    await page.getByLabel("Широта", { exact: true }).fill("52.339");
-    await page.getByLabel("Долгота", { exact: true }).fill("-179");
-    await page.getByRole("button", { name: "Добавить по координатам" }).click();
-    await insideMap(page.locator("[data-draft-id].leaflet-interactive"));
-    await page.locator(".points-distance-control").check();
-    for (const id of ids)
-      await activate(page.locator(`[data-point-id="${id}"]`));
-    const calculated = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/v1/osm/distances" &&
-        response.status() === 200,
-    );
-    await page.locator(".points-distance-calculate-control").click();
-    const distance = await calculated;
-    assert.deepEqual(distance.request().postDataJSON().points, [
-      [-179, 52.339],
-      [179, 52.5],
-    ]);
-    const line = page.locator("[data-distance-line]");
-    await line.waitFor();
-    await insideMap(line);
-    const lineBox = await line.boundingBox();
-    const mapBox = await page.locator("#map").boundingBox();
-    assert.ok(
-      lineBox.width < mapBox.width / 4,
-      "The segment crosses two degrees, not almost the entire world",
-    );
-    const persisted = await (
-      await context.request.get(baseURL + "/api/v1/osm/points")
-    ).json();
-    assert.deepEqual(
-      JSON.parse(persisted.find((point) => point.id === ids[0]).geojson)
-        .coordinates,
-      [-179, 52.339],
-    );
-  } finally {
-    for (const id of ids)
-      await context.request.delete(baseURL + "/api/v1/osm/points/" + id, {
-        headers,
-      });
+test("leaving the active city clears its layers and sends no request for an empty intersection", async (t) => {
+  const { page } = await editor(browser, t);
+  await points(page);
+  const requests = [];
+  page.on("request", (request) => {
+    if (layerURL("points").test(request.url()))
+      requests.push(spatialQuery(request));
+  });
+  await page.locator("#map").focus();
+  for (let step = 0; step < 7; step++) {
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.locator("#map .leaflet-pan-anim").waitFor({ state: "detached" });
   }
+  await until(() => paths(page, "points").count(), 0);
+  await page
+    .locator('.layer-status[data-layer="points"] p')
+    .waitFor({ state: "hidden" });
+  assert.ok(
+    requests.every(({ bbox }) => bbox[0] >= 49.06 && bbox[2] <= 49.155),
+  );
+  const noRequest = assert.rejects(
+    page.waitForRequest((request) => layerURL("points").test(request.url()), {
+      timeout: 850,
+    }),
+    /Timeout/,
+  );
+  await page.keyboard.press("Shift+ArrowRight");
+  await noRequest;
+  assert.equal(await page.locator(".points-control").isChecked(), true);
 });

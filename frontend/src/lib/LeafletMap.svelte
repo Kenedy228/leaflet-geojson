@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import L from "leaflet";
   import type { Geometry, LineString, Polygon } from "geojson";
   import "leaflet/dist/leaflet.css";
@@ -9,7 +9,8 @@
   let container: HTMLDivElement;
   let map = $state.raw<L.Map | null>(null);
   let pointMarkers = $state.raw<Record<string, L.CircleMarker[]>>({});
-  let view = $state({ center: 35.350871, west: -180, east: 180 });
+  let appliedCity: AppModel["city"] | undefined;
+  let view = $state({ center: 0, west: -180, east: 180 });
 
   // Rendering uses local world copies; transport and selection keep WGS84 coordinates.
   const nearestLongitude = (lng: number, center: number) =>
@@ -85,9 +86,10 @@
   }
 
   onMount(() => {
+    appliedCity = model.city;
     const instance = L.map(container, { preferCanvas: false }).setView(
-      [52.339203, 35.350871],
-      13,
+      appliedCity.center,
+      appliedCity.zoom,
     );
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
@@ -130,6 +132,15 @@
       instance.remove();
       map = null;
     };
+  });
+
+  $effect(() => {
+    const instance = map;
+    const city = model.city;
+    if (!instance || appliedCity === city) return;
+    appliedCity = city;
+    // Leaflet emits moveend synchronously and the listener updates the model.
+    untrack(() => instance.setView(city.center, city.zoom, { animate: false }));
   });
 
   $effect(() => {
