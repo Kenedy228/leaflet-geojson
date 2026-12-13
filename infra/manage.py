@@ -1,6 +1,7 @@
 """Local Compose/Maven boundary; never sources .env as shell code."""
 
 from collections.abc import Mapping
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -80,18 +81,23 @@ def test_backend(env: dict[str, str], goal: str) -> None:
         env["DB_PASSWORD"] = env.get("TEST_DB_PASSWORD", env.get("DB_PASSWORD", ""))
         maven(env, goal)
         return
-    # Unique project + random localhost port: no dev DB or concurrent test run is reused.
-    env["COMPOSE_PROJECT_NAME"] = (env.get("COMPOSE_PROJECT_NAME", "leaflet-geojson")
-                                   + "-test-" + secrets.token_hex(4))
-    env["DB_PASSWORD"] = secrets.token_urlsafe(32)
+    project = env.get("COMPOSE_PROJECT_NAME", "leaflet-geojson") + "-test"
+    with isolated_database(env, project) as database_env:
+        maven(database_env, goal)
+
+
+@contextmanager
+def isolated_database(env: dict[str, str], project: str):
+    """Own a disposable PostGIS on a random loopback port."""
+    env = dict(env, COMPOSE_PROJECT_NAME=project + "-" + secrets.token_hex(4),
+               DB_NAME="gis_test", DB_PASSWORD=secrets.token_urlsafe(32))
     try:
         compose(env, "--profile", "test", "up", "--detach", "--wait",
                 "--wait-timeout", "90", "test-db")
         endpoint = compose(env, "port", "test-db", "5432", capture_output=True,
                            text=True).stdout.strip()
-        port = int(endpoint.rsplit(":", 1)[1])
-        env["DB_URL"] = f"jdbc:postgresql://127.0.0.1:{port}/gis_test"
-        maven(env, goal)
+        env["DB_URL"] = f"jdbc:postgresql://127.0.0.1:{int(endpoint.rsplit(':', 1)[1])}/gis_test"
+        yield env
     finally:
         already_failing = sys.exc_info()[0] is not None
         try:
@@ -124,6 +130,8 @@ def main() -> None:
     if command == "init-env":
         init_env(ROOT)
         return
+    if command == "dev" and "DB_PASSWORD" not in os.environ and not (ROOT / ".env").exists():
+        init_env(ROOT)
     env = load_env(ROOT)
     if command == "benchmark":
         if env.get("TEST_DB_URL"):

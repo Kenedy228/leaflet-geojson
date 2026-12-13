@@ -9,7 +9,7 @@ export MAVEN_ARGS BACKUP_FILE CONFIRM_RESTORE
 help:
 	@printf '%s\n' \
 	  'make init-env  Create private .env without replacing an existing file' \
-	  'make dev     Start local PostGIS and frontend/API with demo data' \
+	  'make dev     Initialize .env if needed and run local PostGIS with the demo app' \
 	  'make dev-frontend  Run Vite HMR and API proxy for frontend development' \
 	  'make run     Start frontend/API using .env (without demo seeding)' \
 	  'make db-up / db-down  Start / stop local PostGIS, preserving its volume' \
@@ -27,7 +27,7 @@ help:
 	  'make check-openapi  Validate OpenAPI and executable examples without Docker' \
 	  'make test-contract  Compare real HTTP responses with OpenAPI on disposable PostGIS' \
 	  'make test-diagnostics  Check safe logs, health, DB failure and graceful shutdown' \
-	  'make test-browser  Run popup and batch-save regressions on disposable PostGIS and app' \
+	  'make test-browser  Run Chromium scenarios on disposable PostGIS and app' \
 	  'make test    Run tests using a disposable, isolated PostGIS' \
 	  'make verify  Run checks, tests and build the application JAR'
 
@@ -76,16 +76,16 @@ install-browser:
 	npm --prefix frontend ci --ignore-scripts
 	npm --prefix frontend exec -- playwright install chromium
 
-test-browser:
+test-browser: build
 	python3 infra/browser_test.py
 
-test-diagnostics:
+test-diagnostics: build
 	python3 infra/diagnostics_test.py
 
 check-openapi:
 	npm --prefix frontend run check:openapi
 
-test-contract:
+test-contract: build
 	python3 infra/api_contract_test.py
 
 test: test-frontend test-infra
@@ -109,9 +109,10 @@ format:
 ci:
 	$(MAKE) lint format-check
 	$(MAKE) verify
-	$(MAKE) test-contract
-	$(MAKE) test-diagnostics
-	$(MAKE) test-browser
+	# Reuse the JAR from verify. Each runner still gets its own database and process.
+	python3 infra/api_contract_test.py
+	python3 infra/diagnostics_test.py
+	python3 infra/browser_test.py
 
 dev-frontend:
 	npm --prefix frontend run dev

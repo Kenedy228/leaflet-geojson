@@ -1,9 +1,7 @@
 """Exercise packaged-process diagnostics using only this run's disposable PostGIS."""
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 import json
-import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -15,7 +13,7 @@ import urllib.request
 import uuid
 
 import manage
-from application_probe import events, wait_application, wait_ready
+from application_probe import application, events, packaged_test_database, wait_application, wait_ready
 
 
 def require(condition: bool, message: str) -> None:
@@ -33,25 +31,6 @@ def request(base: str, path: str, *, method="GET", data=None, headers=None):
         body = response.read()
         content_type = response.headers.get("Content-Type", "")
         return response.status, response.headers, json.loads(body) if content_type.partition(";")[0].endswith(("/json", "+json")) else body
-
-
-@contextmanager
-def application(env: dict[str, str], log: Path):
-    java = str(Path(env["JAVA_HOME"]) / "bin/java") if env.get("JAVA_HOME") else "java"
-    with log.open("w", encoding="utf-8") as output:
-        process = subprocess.Popen([java, "-jar", str(manage.ROOT / "backend/target/gis.jar"),
-                                    "--server.port=0"],
-                                   cwd=manage.ROOT, env=env, stdout=output, stderr=subprocess.STDOUT)
-        try:
-            yield process
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
 
 
 def sql(env: dict[str, str], statement: str) -> str:
@@ -225,35 +204,16 @@ def exercise(env: dict[str, str], directory: Path) -> None:
 
 
 def main() -> None:
-    env = dict(os.environ)
-    for key in list(env):
-        if key.startswith(("DB_", "TEST_DB_", "SPRING_", "FLYWAY_", "SERVER_", "CORS_", "MANAGEMENT_", "LOGGING_")):
-            env.pop(key)
-    for key in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"):
-        env.pop(key, None)
-    env.update(COMPOSE_PROJECT_NAME="leaflet-geojson-diagnostics-" + secrets.token_hex(4),
-               DB_USER="gis", DB_NAME="gis_test", DB_PASSWORD=secrets.token_urlsafe(32),
-               SPRING_PROFILES_ACTIVE="demo")
-    try:
-        manage.compose(env, "--profile", "test", "up", "--detach", "--wait", "--wait-timeout", "90", "test-db")
-        endpoint = manage.compose(env, "port", "test-db", "5432", capture_output=True, text=True).stdout.strip()
-        env["DB_URL"] = f"jdbc:postgresql://127.0.0.1:{int(endpoint.rsplit(':', 1)[1])}/gis_test"
-        manage.maven(env, "-DskipTests", "package")
-        with tempfile.TemporaryDirectory(prefix="leaflet-diagnostics-") as directory:
-            exercise(env, Path(directory))
-    finally:
-        failing = sys.exc_info()[0] is not None
-        # A failed outage assertion must not leave the owned container paused.
+    with packaged_test_database("diagnostics") as env:
         try:
-            manage.compose(env, "unpause", "test-db", capture_output=True)
-        except subprocess.CalledProcessError:
-            pass
-        try:
-            manage.compose(env, "--profile", "test", "down", "--volumes")
-        except subprocess.CalledProcessError:
-            if not failing:
-                raise
-            print("Diagnostic test project cleanup failed: " + env["COMPOSE_PROJECT_NAME"], file=sys.stderr)
+            with tempfile.TemporaryDirectory(prefix="leaflet-diagnostics-") as directory:
+                exercise(env, Path(directory))
+        finally:
+            # A failed outage assertion must not leave the owned container paused.
+            try:
+                manage.compose(env, "unpause", "test-db", capture_output=True)
+            except subprocess.CalledProcessError:
+                pass
 
 
 if __name__ == "__main__":
