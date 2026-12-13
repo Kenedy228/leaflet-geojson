@@ -117,8 +117,11 @@ for (const layer of ["roads", "polygons"]) {
     const { page } = await editor(browser, t);
     await page.route(layerURL(layer), async (route) => {
       const response = await route.fetch();
-      const data = await response.json();
-      assert.ok(data.length >= 2);
+      const type = layer === "roads" ? "LineString" : "Polygon";
+      const data = (await response.json())
+        .filter((item) => JSON.parse(item.geojson).type === type)
+        .slice(0, 2);
+      assert.equal(data.length, 2);
       data[0].name = payload;
       data[1].name = null;
       await route.fulfill({ response, json: data });

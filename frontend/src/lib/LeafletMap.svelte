@@ -9,7 +9,7 @@
   let container: HTMLDivElement;
   let map = $state.raw<L.Map | null>(null);
   let pointMarkers = $state.raw<Record<string, L.CircleMarker[]>>({});
-  let view = $state({ center: 35.350871, west: -180, east: 180 });
+  let view = $state({ center: 49.1055, west: -180, east: 180 });
 
   // Rendering uses local world copies; transport and selection keep WGS84 coordinates.
   const nearestLongitude = (lng: number, center: number) =>
@@ -86,8 +86,8 @@
 
   onMount(() => {
     const instance = L.map(container, { preferCanvas: false }).setView(
-      [52.339203, 35.350871],
-      13,
+      [55.8, 49.1055],
+      14,
     );
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,

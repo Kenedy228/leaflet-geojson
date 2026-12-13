@@ -82,10 +82,10 @@ async function drafts(page, names) {
     // Use the public keyboard equivalent; stored points may cover any map pixel.
     await page
       .getByLabel("Широта", { exact: true })
-      .fill(String(52.333 + count * 0.0005));
+      .fill(String(55.798 + count * 0.0005));
     await page
       .getByLabel("Долгота", { exact: true })
-      .fill(String(35.342 + count * 0.0007));
+      .fill(String(49.101 + count * 0.0007));
     await page.getByRole("button", { name: "Добавить по координатам" }).focus();
     await page.keyboard.press("Enter");
     await until(

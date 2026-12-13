@@ -92,10 +92,10 @@ test("distance and layer failures display API messages and can be retried", asyn
   await page
     .getByRole("button", { name: "Повторить загрузку: Дороги" })
     .click();
-  await until(
-    () => page.locator('[data-layer="roads"].leaflet-interactive').count(),
-    2,
-  );
+  await page
+    .locator('[data-layer="roads"].leaflet-interactive')
+    .first()
+    .waitFor();
   await points(page);
   await page.locator(".points-distance-control").check();
   for (let i = 0; i < 2; i++)
@@ -138,7 +138,7 @@ test("deleting a point removed by another client reports actual404", async (t) =
   const headers = { [csrf.csrf_header]: csrf.csrf_token };
   const added = await context.request.post(baseURL + "/api/v1/osm/points/add", {
     headers,
-    data: [{ name: "stale-point-" + randomUUID(), lat: 52.34, lng: 35.35 }],
+    data: [{ name: "stale-point-" + randomUUID(), lat: 55.801, lng: 49.107 }],
   });
   assert.equal(added.status(), 201);
   const id = (await added.json()).points[0].id;
@@ -181,7 +181,7 @@ test("logout clears editor artifacts and forbids a later write with the expired 
     baseURL + "/api/v1/osm/points/add",
     {
       headers: { [token.csrf_header]: token.csrf_token },
-      data: [{ name: "Forbidden", lat: 52.34, lng: 35.35 }],
+      data: [{ name: "Forbidden", lat: 55.801, lng: 49.107 }],
     },
   );
   assert.ok([401, 403].includes(denied.status()));

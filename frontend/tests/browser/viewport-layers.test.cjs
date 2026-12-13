@@ -71,8 +71,8 @@ for (const layer of ["points", "roads", "polygons"]) {
     assert.ok(
       Math.abs(initial.bbox[2] - initial.bbox[0] - expectedWidth) < 1e-6,
     );
-    assert.ok(initial.bbox[0] < 35.35 && initial.bbox[2] > 35.35);
-    assert.ok(initial.bbox[1] < 52.339 && initial.bbox[3] > 52.339);
+    assert.ok(initial.bbox[0] < 49.1055 && initial.bbox[2] > 49.1055);
+    assert.ok(initial.bbox[1] < 55.8 && initial.bbox[3] > 55.8);
 
     const pannedRequest = nextLayerRequest(page, layer);
     await panRight(page);
@@ -218,8 +218,8 @@ test("crossing the dateline renders canonical points, drafts, GeoJSON and distan
     {
       headers,
       data: [
-        { name, lng: -179, lat: 52.339 },
-        { name: name + " запад", lng: 179, lat: 52.5 },
+        { name, lng: -179, lat: 55.789 },
+        { name: name + " запад", lng: 179, lat: 55.95 },
       ],
     },
   );
@@ -228,7 +228,7 @@ test("crossing the dateline renders canonical points, drafts, GeoJSON and distan
   try {
     await points(page);
     let query;
-    for (let zoom = 13; zoom > 4; zoom--) {
+    for (let zoom = 14; zoom > 4; zoom--) {
       const requested = nextLayerRequest(page, "points");
       await page.locator(".leaflet-control-zoom-out").click();
       query = spatialQuery(await requested);
@@ -284,8 +284,8 @@ test("crossing the dateline renders canonical points, drafts, GeoJSON and distan
         {
           type: "LineString",
           coordinates: [
-            [-179.2, 52.2],
-            [-178.8, 52.4],
+            [-179.2, 55.65],
+            [-178.8, 55.85],
           ],
         },
       ],
@@ -295,11 +295,11 @@ test("crossing the dateline renders canonical points, drafts, GeoJSON and distan
           type: "Polygon",
           coordinates: [
             [
-              [-179.2, 52.2],
-              [-178.8, 52.2],
-              [-178.8, 52.4],
-              [-179.2, 52.4],
-              [-179.2, 52.2],
+              [-179.2, 55.65],
+              [-178.8, 55.65],
+              [-178.8, 55.85],
+              [-179.2, 55.85],
+              [-179.2, 55.65],
             ],
           ],
         },
@@ -323,7 +323,7 @@ test("crossing the dateline renders canonical points, drafts, GeoJSON and distan
     }
 
     await page.locator(".add-point-control input").check();
-    await page.getByLabel("Широта", { exact: true }).fill("52.339");
+    await page.getByLabel("Широта", { exact: true }).fill("55.789");
     await page.getByLabel("Долгота", { exact: true }).fill("-179");
     await page.getByRole("button", { name: "Добавить по координатам" }).click();
     await insideMap(page.locator("[data-draft-id].leaflet-interactive"));
@@ -338,8 +338,8 @@ test("crossing the dateline renders canonical points, drafts, GeoJSON and distan
     await page.locator(".points-distance-calculate-control").click();
     const distance = await calculated;
     assert.deepEqual(distance.request().postDataJSON().points, [
-      [-179, 52.339],
-      [179, 52.5],
+      [-179, 55.789],
+      [179, 55.95],
     ]);
     const line = page.locator("[data-distance-line]");
     await line.waitFor();
@@ -356,7 +356,7 @@ test("crossing the dateline renders canonical points, drafts, GeoJSON and distan
     assert.deepEqual(
       JSON.parse(persisted.find((point) => point.id === ids[0]).geojson)
         .coordinates,
-      [-179, 52.339],
+      [-179, 55.789],
     );
   } finally {
     for (const id of ids)

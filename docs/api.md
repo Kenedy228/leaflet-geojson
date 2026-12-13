@@ -31,9 +31,9 @@ UI и API на одном origin; необязательный dev proxy опи�
 
 ```sh
 API_BASE=http://localhost:8080
-curl -i "$API_BASE/api/v1/osm/points?bbox=35.3,52.3,35.4,52.4&zoom=14"
-curl -i "$API_BASE/api/v1/osm/roads?bbox=35.3,52.3,35.4,52.4&zoom=14"
-curl -i "$API_BASE/api/v1/osm/polygons?bbox=35.3,52.3,35.4,52.4&zoom=14"
+curl -i "$API_BASE/api/v1/osm/points?bbox=49.060,55.775,49.155,55.825&zoom=14"
+curl -i "$API_BASE/api/v1/osm/roads?bbox=49.060,55.775,49.155,55.825&zoom=14"
+curl -i "$API_BASE/api/v1/osm/polygons?bbox=49.060,55.775,49.155,55.825&zoom=14"
 # 400 invalid_spatial_query:
 curl -i "$API_BASE/api/v1/osm/roads?bbox=bad"
 
