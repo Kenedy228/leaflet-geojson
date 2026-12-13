@@ -2,8 +2,6 @@ package com.github.gis.points;
 
 import com.github.gis.api.ApiException;
 import com.github.gis.geo.Coordinates;
-import com.github.gis.geo.SpatialQuery;
-import com.github.gis.geo.SpatialService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -25,15 +23,9 @@ public class PointService {
               row.getString("geojson"));
 
   private final JdbcTemplate jdbc;
-  private final SpatialService spatial;
 
-  public PointService(JdbcTemplate jdbc, SpatialService spatial) {
+  public PointService(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
-    this.spatial = spatial;
-  }
-
-  public List<Point> list() {
-    return spatial.points(SpatialQuery.world());
   }
 
   @Transactional(timeout = 5)

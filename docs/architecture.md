@@ -15,7 +15,7 @@ flowchart TB
         UI --> Client
     end
     Tiles[OSM HTTPS tiles]
-    subgraph App[Spring Boot: один origin]
+    subgraph App[Spring Boot: loopback и один origin]
         Static[Vite dist: HTML, JS, CSS]
         Security[Loopback, firewall, CORS и защита записи]
         Controller[OSMController]
@@ -56,10 +56,8 @@ flowchart TB
 | [diagnostics](../backend/src/main/java/com/github/gis/diagnostics) | Серверная корреляция запросов, безопасные JSON-события и ограниченные probes |
 | [Flyway](../backend/src/main/resources/db) и [infra](../infra/README.md) | Версионирование схемы, явные demo-данные, Compose, окружение, backup/restore и импорт |
 
-Сервер использует
-JdbcTemplate; наличие starter-data-jpa в [pom.xml](../backend/pom.xml) не означает,
-что геозапросы выполняются через ORM. Архитектура не требует общего исходного
-типа между Java и TypeScript: wire-контракт фиксируется в [OpenAPI](openapi.json).
+JDBC-стартер настраивает JdbcTemplate и HikariCP. Пространственные запросы
+выполняет PostgreSQL/PostGIS. Формат обмена фиксирует [OpenAPI](openapi.json).
 
 ## Основные потоки
 

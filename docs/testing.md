@@ -1,31 +1,12 @@
 # Проверки поведения GIS
 
-## Воспроизводимый запуск
+## Запуск
 
-Нужны JDK 25, Node 22.23.4, Python 3.10+, Make и Docker Compose 2.20+.
-Из корня чистого checkout:
-
-```sh
-make install-browser
-# На Linux при отсутствии системных библиотек Chromium:
-# npm --prefix frontend exec -- playwright install --with-deps chromium
-make ci
-```
-
-`make ci` — полный набор: lint/формат, strict Svelte/TypeScript, Vitest, CLI,
-backend с настоящим PostGIS и Flyway, Vite/JAR, HTTP contract, process diagnostics
-и Chromium против JAR.
-`make verify` не включает отдельные HTTP contract/process/Chromium runners; `make test-frontend` не требует Docker.
-Для focused backend-проверки: `make test MAVEN_ARGS='-B -ntp -Dtest=SpatialApiTests'`.
-Дополнительный `-Dmaven.repo.local=...` задаёт только cache Maven.
-
-Backend и browser runner создают отдельные Compose projects с tmpfs и случайными
-localhost-портами, запускают production-миграции и удаляют контур в `finally`.
-Браузерный runner использует demo-данные; перехватывает
-только тайлы и явно моделируемые HTTP-сбои. Схема БД не подменяется test DDL.
-Тестовый CHECK для воспроизведения batch SQL-ошибки описан в
-[browser-tests.md](browser-tests.md). Личные secrets/БД не нужны.
-`TEST_DB_URL` — отдельный явный opt-in; не направляйте его на dev или личную БД.
+Общая команда `make ci`, установка инструментов и изоляция тестовых процессов
+описаны в [ci.md](ci.md). Для проверки одного backend-класса используй
+`make test MAVEN_ARGS='-B -ntp -Dtest=SpatialApiTests'`.
+Отдельный `TEST_DB_URL` допустим для выделенной тестовой БД.
+[Сценарии Chromium](browser-tests.md).
 
 ## Карта критериев #16
 
@@ -39,10 +20,6 @@ localhost-портами, запускают production-миграции и уд
 | Регрессии frontend | [model tests](../frontend/src/lib/__tests__/model.test.ts), [transport tests](../frontend/src/lib/__tests__/api.test.ts), [Leaflet lifecycle](../frontend/src/lib/__tests__/LeafletMap.test.ts): snapshots, поздние ответы, подтверждение локальной записи, преобразования и cleanup; [browser state regressions](../frontend/tests/browser/state-regressions.test.cjs) исполняют реальные UI-действия |
 | Полный браузерный путь и XSS | [popup-xss.test.cjs](../frontend/tests/browser/popup-xss.test.cjs): создание → сохранение → reload → выбор → дистанция → успешное удаление → reload/проверка отсутствия в API. Название со злонамеренной разметкой остаётся текстом; [batch](../frontend/tests/browser/batch-save.test.cjs) и [errors](../frontend/tests/browser/api-errors.test.cjs) покрывают отказы |
 | Единая команда/CI | `make ci`, [workflow](../.github/workflows/ci.yml); [FrontendResourcesTests](../backend/src/test/java/com/github/gis/FrontendResourcesTests.java) загружает реальные hashed assets и запрещает выдачу исходников/старых скриптов |
-
-Пустой `contextLoads()` удалён: остальные интеграционные проверки уже запускают
-Spring, а пустой тест не проверял отдельного пользовательского контракта.
-Новые тесты не копируют уже покрытые проверки прав, rollback и генерации ID.
 
 ## Независимые эталоны расстояний
 
@@ -98,13 +75,3 @@ assertions, а не заменяют обычный зелёный прогон.
 Chromium и axe проверяют конкретные пользовательские сценарии. Полный аудит WCAG,
 кроссбраузерная матрица, нагрузочная проверка, внешний tile-сервис и импорт
 произвольного OSM-дампа в эти проверки не входят.
-
-## Согласованность OpenAPI
-
-`make check-openapi` проверяет структуру OpenAPI 3.1 и schema-примеры без БД.
-`make test-contract` проверяет [исполняемые примеры](api-examples.json) на
-собственном PostGIS/JAR, включая локальную запись, CORS и тело ответа против
-канонической схемы. Встроенные отрицательные проверки временной копии контракта
-должны отвергать несовместимые схему/статус, иначе зелёный checker не доказывает
-чувствительность к drift. Это не замена независимым эталонам или транзакционным
-проверкам выше. [Сценарии и границы](api.md).

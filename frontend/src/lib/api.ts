@@ -145,7 +145,7 @@ export function decodeDistance(
   return { lines, totalDistance: data.totalDistance };
 }
 export class Api {
-  async request(
+  private async request(
     path: string,
     options: RequestInit = {},
     signal?: AbortSignal,

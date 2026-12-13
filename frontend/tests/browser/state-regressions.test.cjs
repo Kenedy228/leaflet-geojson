@@ -29,9 +29,10 @@ for (const layer of ["points", "roads", "polygons"]) {
     layer === "points"
       ? "[data-point-id]"
       : `[data-layer="${layer}"].leaflet-interactive`;
-  test(`${layer}: hidden pending layer stays hidden and reverse responses preserve newest request`, async (t) => {
+  test(`${layer}: hidden layer stays hidden after a delayed response and reverse responses preserve the newest request`, async (t) => {
     const { page } = await openMap(browser, t);
     const first = gate();
+    const hidden = gate();
     let calls = 0;
     await page.route(layerURL(layer), async (route) => {
       const response = await route.fetch();
@@ -43,6 +44,9 @@ for (const layer of ["points", "roads", "polygons"]) {
       if (call === 1) {
         first.arrived();
         await first.wait;
+      } else if (call === 3) {
+        hidden.arrived();
+        await hidden.wait;
       }
       // A cancelled HTTP request is allowed to reject at the transport boundary.
       await route.fulfill({ response, json: data }).catch(() => {});
@@ -66,29 +70,16 @@ for (const layer of ["points", "roads", "polygons"]) {
       );
       await page.locator(`.${layer}-control`).uncheck();
       await until(() => page.locator(paths).count(), 0);
-    } finally {
-      first.release();
-    }
-  });
-  test(`${layer}: a delayed response cannot make an unchecked layer visible`, async (t) => {
-    const { page } = await openMap(browser, t);
-    const delayed = gate();
-    await page.route(layerURL(layer), async (route) => {
-      const response = await route.fetch();
-      delayed.arrived();
-      await delayed.wait;
-      await route.fulfill({ response }).catch(() => {});
-    });
-    try {
       await page.locator(`.${layer}-control`).check();
-      await delayed.arrival;
+      await hidden.arrival;
       await page.locator(`.${layer}-control`).uncheck();
-      delayed.release();
+      hidden.release();
       await page.waitForLoadState("networkidle");
       assert.equal(await page.locator(paths).count(), 0);
       assert.equal(await page.locator(`.${layer}-control`).isChecked(), false);
     } finally {
-      delayed.release();
+      first.release();
+      hidden.release();
     }
   });
   for (const failure of ["offline", "invalid JSON"]) {

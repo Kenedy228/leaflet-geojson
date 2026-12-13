@@ -1,11 +1,15 @@
 """Read the application's public startup event and wait for usable dependencies."""
 
+from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import subprocess
 import time
 import urllib.error
 import urllib.request
+
+import manage
 
 
 def events(log: Path) -> list[dict]:
@@ -46,3 +50,33 @@ def wait_application(process: subprocess.Popen, log: Path, timeout: float = 90) 
                 return base
         time.sleep(0.1)
     raise RuntimeError("Test application startup timed out")
+
+
+def packaged_test_database(suite: str):
+    # Ignore settings that could redirect tests to the user's application or database.
+    prefixes = ("DB_", "TEST_DB_", "SPRING_", "FLYWAY_", "SERVER_", "CORS_",
+                "MANAGEMENT_", "LOGGING_")
+    java_options = ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS")
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith(prefixes) and key not in java_options}
+    env.update(DB_USER="gis", SPRING_PROFILES_ACTIVE="demo")
+    return manage.isolated_database(env, "leaflet-geojson-" + suite)
+
+
+@contextmanager
+def application(env: dict[str, str], log: Path):
+    java = str(Path(env["JAVA_HOME"]) / "bin/java") if env.get("JAVA_HOME") else "java"
+    with log.open("w", encoding="utf-8") as output:
+        process = subprocess.Popen([java, "-jar", str(manage.ROOT / "backend/target/gis.jar"),
+                                    "--server.port=0"],
+                                   cwd=manage.ROOT, env=env, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            yield process
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()

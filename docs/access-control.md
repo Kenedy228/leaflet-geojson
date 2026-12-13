@@ -8,6 +8,10 @@
 
 ## HTTP-граница
 
+`CORS_ALLOWED_ORIGINS` принимает точные HTTP(S) origins через запятую.
+Пробелы вокруг элементов допустимы, wildcard, путь, query и credentials
+в значении отклоняются при запуске.
+
 - `Host` ограничен `127.0.0.1` и `localhost` для защиты от DNS rebinding.
   Приложение игнорирует forwarded-заголовки. Vite HMR проксирует `/api`,
   сохраняя исходные `Host` и `Origin`.
