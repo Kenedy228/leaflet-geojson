@@ -54,6 +54,43 @@ function paths(page, layer) {
   );
 }
 
+test("the map fills the desktop viewport and reloads its bounds after resizing to mobile", async (t) => {
+  const { page } = await openMap(browser, t, {
+    viewport: { width: 1200, height: 500 },
+  });
+  const map = page.locator("#map");
+  const sidebar = await page.locator("#controls").boundingBox();
+  assert.ok(sidebar);
+  assert.equal(sidebar.y, 0);
+  assert.equal(sidebar.height, 500);
+  assert.deepEqual(await map.boundingBox(), {
+    x: sidebar.width,
+    y: 0,
+    width: 1200 - sidebar.width,
+    height: 500,
+  });
+
+  const initialRequest = nextLayerRequest(page, "points");
+  await page.locator(".points-control").check();
+  const initial = spatialQuery(await initialRequest);
+  await paths(page, "points").first().waitFor();
+
+  const resizedRequest = nextLayerRequest(page, "points");
+  await page.setViewportSize({ width: 375, height: 812 });
+  const resized = spatialQuery(await resizedRequest);
+  const box = await map.boundingBox();
+  assert.ok(box);
+  assert.equal(box.x, 0);
+  assert.equal(box.y, 0);
+  assert.equal(box.width, 375);
+  assert.ok(box.height < 812);
+  assert.equal((await page.locator("#controls").boundingBox()).y, box.height);
+  assert.equal(resized.zoom, initial.zoom);
+  const mapWidth = await map.evaluate((element) => element.clientWidth);
+  const expectedWidth = (mapWidth * 360) / (256 * 2 ** resized.zoom);
+  assert.ok(Math.abs(resized.bbox[2] - resized.bbox[0] - expectedWidth) < 1e-6);
+});
+
 for (const layer of ["points", "roads", "polygons"]) {
   test(`${layer}: real keyboard pan and zoom send the displayed viewport and zoom`, async (t) => {
     const { page } = await openMap(browser, t);
