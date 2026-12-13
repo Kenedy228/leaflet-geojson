@@ -90,12 +90,6 @@ Chromium проверяет UI с настоящими API/PostGIS, злонам
 `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, обычный browser cache/referrer и
 видимая атрибуция, без prefetch/offline download; см. [OSM Tile Usage Policy](https://operations.osmfoundation.org/policies/tiles/).
 
-`npm audit` сообщает два low finding у dev-зависимости `deepmerge`, используемой
-Svelte Vite plugin для объединения доверенной конфигурации сборки (GHSA-gcqx-w48m-w2h4).
-Upstream исправления пока нет; пакет не входит в runtime bundle. Не передавайте
-недоверенные данные в build config. Обновить после исправления upstream;
-не заменять зависимость несовместимым override ради подавления отчёта.
-
 Обновление слоёв по viewport и пределы детализации — [spatial-queries.md](spatial-queries.md).
 При pan/zoom сохраняются черновики и координатные снимки маршрута; ответы старой
 области отменяются, а превышение 500 объектов требует сузить область вместо

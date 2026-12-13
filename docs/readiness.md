@@ -4,60 +4,13 @@
 Успешный запуск процесса, корректность геометрии и успешный CI — разные проверки;
 каждую нужно подтвердить отдельно. Порядок работ ведётся в [roadmap #20](https://github.com/Kenedy228/leaflet-geojson/issues/20).
 
-## Сверка roadmap на 2026-11-04
-
-Функциональный срез — `stage` после [PR #38](https://github.com/Kenedy228/leaflet-geojson/pull/38),
-commit `52c24d3f97660443fcacf3e829dacfd52d97d8f5`. Все 22 дочерние задачи
-roadmap закрыты: 16 P1 и 6 P2. Это состояние указанного среза, а не обещание
-отсутствия любых будущих дефектов.
-
-| Область | Выполненные issues | Реализация и проверяемое подтверждение |
-| --- | --- | --- |
-| Монорепозиторий, модель и окружение | #1, #2, #3, #7, #23 | [PR #24](https://github.com/Kenedy228/leaflet-geojson/pull/24)–[#27](https://github.com/Kenedy228/leaflet-geojson/pull/27), [данные/миграции](data-model.md), [infra](../infra/README.md) |
-| Валидация, запись, права и безопасный вывод | #4, #5, #6, #8 | [PR #28](https://github.com/Kenedy228/leaflet-geojson/pull/28)–[#31](https://github.com/Kenedy228/leaflet-geojson/pull/31), [тесты API/PostGIS и XSS](testing.md) |
-| Svelte, состояние, доступность и атрибуция | #10, #11, #12, #13, #14, #15, #21 | [PR #33](https://github.com/Kenedy228/leaflet-geojson/pull/33), [frontend](frontend.md), [Chromium-сценарии](browser-tests.md) |
-| Автоматические проверки и CI | #16, #17 | [PR #32](https://github.com/Kenedy228/leaflet-geojson/pull/32), [PR #34](https://github.com/Kenedy228/leaflet-geojson/pull/34), [CI](ci.md) |
-| Бюджеты пространственных запросов | #9 | [PR #35](https://github.com/Kenedy228/leaflet-geojson/pull/35), [лимиты и условия измерений](spatial-queries.md) |
-| Диагностика и завершение | #18 | [PR #36](https://github.com/Kenedy228/leaflet-geojson/pull/36), [probes, ошибки и timeouts](diagnostics.md) |
-| Контракт и оформление портфолио | #19, #22 | [PR #37](https://github.com/Kenedy228/leaflet-geojson/pull/37), [PR #38](https://github.com/Kenedy228/leaflet-geojson/pull/38), [README](../README.md), [демонстрация](demo.md), [MIT](../LICENSE) |
-
-Исторические подтверждения среза до перехода на локальный режим:
-
-- [Полный CI merge-коммита stage](https://github.com/Kenedy228/leaflet-geojson/actions/runs/41775993162)
-  прошёл для `52c24d3f97660443fcacf3e829dacfd52d97d8f5`: 139 backend-, 32 frontend-,
-  4 CLI-теста, 44 Chromium-сценария, 15 исполняемых HTTP-примеров с дополнительными
-  auth/CSRF/CORS/probe-проверками, process diagnostics и JAR. Результаты сверены
-  по логу job. [CI PR #38](https://github.com/Kenedy228/leaflet-geojson/actions/runs/41771102346)
-  также прошёл; дерево merge совпадает с его проверенным деревом.
-- [Чистый checkout и новая demo-БД](demo.md#что-проверено-для-readme): запуск,
-  readonly/editor, создание → сохранение → reload → distance → удаление, сохранность
-  пользовательской точки после reset и перезапуска named volume. Caches Maven
-  были заполнены; проверка cold-cache установки всех пакетов не заявляется.
-- Сохранность UUID при замене reference-строки проверяется
-  [PointIdentityTests](../backend/src/test/java/com/github/gis/PointIdentityTests.java);
-  повторный seed и отказ менять чужой импорт — DemoDatasetTests. Полный внешний
-  PBF и запуск osm2pgsql в этой сверке не выполнялись. Порядок импорта/restore
-  остаётся отдельной [операторской процедурой](../infra/README.md).
-- Инвентаризация отслеживаемых путей не выявила `.env`, `*.dump`, `*.log`,
-  `*.pem`, `id_rsa` и `id_ed25519`. Это проверка имён публикуемых файлов,
-  а не полноценный secret scan содержимого или всей истории Git. Runtime-реквизиты
-  вынесены в серверное окружение в #3; исторический пароль одноразовой demo-БД
-  разобран в [infra](../infra/README.md#cors).
-
-При этой сверке default branch `main` ещё содержала исходный плоский prototype.
-Поэтому README явно клонирует `stage`. Следующий шаг публикации монорепозитория
-в основной ветке — отдельный release PR `stage → main` с review и обязательным CI;
-это перенос исходников в GitHub, а не публичный deployment приложения.
-Dependabot начнёт читать конфигурацию после её появления в default branch,
-как описано в [ci.md](ci.md). Слияние release не выполняется автоматически.
-
 ## Проверяемая готовность
 
 | Критерий | Как подтвердить |
 | --- | --- |
-| Чистый checkout запускается по README | Полный JDK 25, закреплённый Node, Python/Make/Compose; `make init-env`, `make dev`, затем UI и readiness UP. Повторный запуск сохраняет данные |
+| Чистый checkout запускается по README | Полный JDK 25, закреплённый Node, Python/Make/Compose; `make dev`, затем UI и readiness UP. Повторный запуск сохраняет данные |
 | Demo воспроизводимо и не владеет user points | `DemoDatasetTests`: Flyway/seed, повторный seed, отказ при чужом OSM и сохранность `app.user_points`; правила [infra](../infra/README.md) |
-| Основные сценарии завершены | Браузерные тесты: просмотр слоёв, создание → сохранение → reload → выбор → distance → удаление → проверка отсутствия; ошибки, гонки ответов, logout и клавиатура |
+| Основные сценарии завершены | Браузерные тесты: просмотр слоёв, создание → сохранение → reload → выбор → distance → удаление → проверка отсутствия; переключение городов, ошибки, гонки ответов и клавиатура |
 | Геометрия и расстояния корректны | Настоящий PostGIS, WGS84/SRID, все поддерживаемые типы; независимые эталоны сегментов и total с допуском 0.02 м, [testing.md](testing.md) |
 | Контракт соответствует API | Валидация [openapi.json](openapi.json) и примеры [api.md](api.md) против собственного приложения/PostGIS; body, статус, security и заголовки проверяются отдельно |
 | Отказ диагностируется безопасно | `make test-diagnostics`: startup failure, SQL failure, корреляция, DB outage/recovery, liveness/readiness, graceful shutdown и отсутствие секретных canaries |
@@ -70,33 +23,12 @@ Dependabot начнёт читать конфигурацию после её п
 для навигации. Перед презентацией проверь пользовательский сценарий в выбранном
 браузере и отсутствие известных блокирующих issues.
 
-## Измеренные показатели
+## Пространственный benchmark
 
-Сохранённый [отчёт от 2026-11-01, 05:50:45 UTC](benchmarks/2026-11-01-spatial.json)
-относится к реализации пространственных запросов задачи #9. Это исторический
-локальный прогон, а не новое измерение текущего commit и не SLA.
-Его [рецепт и production SQL](../backend/src/test/java/com/github/gis/geo/SpatialQueryBenchmark.java)
-воспроизводятся командой `make benchmark-spatial` на отдельной tmpfs БД.
-
-Условия: Linux amd64, 16 логических CPU, Java 25.0.5, PostgreSQL 17.5,
-PostGIS 3.5.2; 50000 OSM-точек, 1000 пользовательских, 10000 дорог и 5000
-полигонов. Viewport `35.3,52.3,35.4,52.4`, zoom 13; исходные городские дороги
-имеют 80 вершин, полигоны — 81. Первый образец записан отдельно после
-INSERT/ANALYZE; затем 20 прогретых SQL/HTTP образцов, p95 по nearest-rank.
-Это не cold-cache тест и не нагрузочный тест конкурентных редакторов.
-
-| Слой | Объектов | Размер UTF-8 ответа, байт | SQL p95, мс | HTTP p95, мс |
-| --- | ---: | ---: | ---: | ---: |
-| Точки | 380 | 63960 | 1.914 | 10.037 |
-| Дороги | 200 | 198181 | 27.154 | 33.391 |
-| Полигоны | 100 | 37701 | 7.729 | 11.416 |
-
-Для distance на 1000 точек HTTP p95 составил 15.573 мс. SQL-замеры используют
-EXPLAIN ANALYZE/BUFFERS с накладными расходами profiling; HTTP включает передачу
-полного тела. Селективные планы используют GiST индексы; overflow fixture даёт
-413. Заранее выбранные локальные цели — SQL p95 ≤200 мс, HTTP p95 ≤500 мс,
-ответ ≤2 MiB — выполнены на этом наборе. Новые изменения и другое оборудование
-требуют повторного измерения. Подробности и все образцы — [spatial-queries.md](spatial-queries.md).
+Исторический [отчёт от 2026-11-01](benchmarks/2026-11-01-spatial.json) фиксирует
+синтетический прогон задачи #9. Выборку и методику можно повторить через
+`make benchmark-spatial`. Исторические результаты относятся к указанным данным и
+машине. [Методика и лимиты](spatial-queries.md#воспроизводимые-измерения).
 
 ## Известные ограничения
 
@@ -118,7 +50,7 @@ EXPLAIN ANALYZE/BUFFERS с накладными расходами profiling; HT
   Тайлы не скачиваются для offline. Исходники JS/CSS поставляются в bundle.
 - Автоматический browser gate использует Chromium и конкретные сценарии axe/
   клавиатуры. Совместимость со всеми браузерами и полная WCAG-сертификация
-  не заявляются. Применимые проверки и dev advisory — [frontend.md](frontend.md).
+  не заявляются. Применимые проверки — [frontend.md](frontend.md).
 - БД и приложение рассчитаны на доверенный локальный запуск. Публичный deployment,
   TLS termination, HA, capacity planning и внешнее наблюдение не реализуются
   в рамках этой курсовой. Инструкции не следует принимать за руководство

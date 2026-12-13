@@ -5,8 +5,9 @@ Workflow `CI` выполняет обязательное задание `Monore
 Локальный эквивалент после установки инструментов:
 
 ```sh
-npm --prefix frontend ci --ignore-scripts
-npm --prefix frontend exec -- playwright install --with-deps chromium
+make install-browser
+# Linux при недостающих системных библиотеках Chromium:
+# npm --prefix frontend exec -- playwright install --with-deps chromium
 make ci MAVEN_ARGS='-B -ntp'
 ```
 
@@ -21,14 +22,17 @@ Runner — Ubuntu 24.04. Maven Wrapper закрепляет Maven 3.9.11 и пр
    JSON и тестов; Spotless/google-java-format 1.34.0 для Java.
 2. `make verify`: OpenAPI/schema-примеры, Svelte/TypeScript strict, синтаксис Python, Git whitespace, Vitest/CLI tests,
    backend-тесты на настоящем PostGIS с production Flyway и сборка JAR.
-3. `make test-contract`: собственный JAR/PostGIS, реальные HTTP-ответы, статусы,
+3. `make test-contract`: отдельный процесс и PostGIS, реальные HTTP-ответы, статусы,
    защиту локальной записи, CORS и совместимость ответов с OpenAPI.
 4. `make test-diagnostics`: упакованный JAR, безопасные структурированные логи,
    request ID, probes, отказ/восстановление БД и graceful shutdown на собственной БД.
 5. `make test-browser`: отдельные временные PostGIS и приложение, Chromium,
    проверки API/UI, XSS и доступности.
 
-Frontend собирается Vite в Maven generate-resources, только dist попадает в JAR.
+Maven собирает JAR один раз за `make ci`. Контракт, диагностика и Chromium
+запускают этот JAR с отдельными процессами и временными БД. Самостоятельные
+`make test-contract`, `make test-diagnostics` и `make test-browser` строят JAR
+перед запуском.
 `make format` применяет формат, `make lint` и `make format-check` только проверяют.
 Подробности команд, dev proxy и модели состояния — [frontend.md](frontend.md).
 
@@ -49,19 +53,14 @@ Actions закреплены полными SHA, token имеет только `
 
 Dependabot еженедельно проверяет Actions, `/frontend` npm и `/backend` Maven;
 создаёт PR в `stage`, автоматического merge нет. Leaflet и Svelte входят в bundle; обновления проверяются тем же browser suite.
-`minimatch` закреплён override 11.0.1 из-за GHSA-g3hv-75wg-m249 в зависимостях
-ESLint; удалять override можно после перехода ESLint на исправленную версию.
-Обновления JDK, Node, Maven Wrapper, formatter и PostGIS digest требуют отдельного
-проверенного изменения конфигурации.
+Для npm проверяй `npm --prefix frontend audit` и `npm --prefix frontend audit --omit=dev`.
+`minimatch` закреплён override до обновления диапазонов линтеров. `cross-spawn`
+обновлён в рамках диапазона ESLint и закреплён в lockfile. Обновления JDK, Node,
+Maven Wrapper, formatter и PostGIS digest требуют отдельной проверки.
 
-GitHub читает `.github/dependabot.yml` из **default branch**, сейчас это `main`.
-После merge этого PR в `stage` CI работает, но плановые Dependabot PR начнут
-создаваться только после переноса конфигурации в `main` обычным release PR.
-`target-branch: stage` задаёт базу update PR, а не место чтения конфигурации.
-Правила защиты веток не меняются этим workflow; для обязательного merge gate
-в настройках GitHub нужно выбрать проверку `Monorepo checks`.
-
-Dev-only advisory Svelte Vite plugin описан в [frontend.md](frontend.md#проверки-и-ограничения).
+GitHub читает `.github/dependabot.yml` из default branch. Параметр
+`target-branch: stage` задаёт базу PR обновлений. Проверка для защиты веток —
+`Monorepo checks`.
 
 ## Проверка OpenAPI
 
