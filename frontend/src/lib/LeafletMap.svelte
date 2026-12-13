@@ -91,6 +91,7 @@
       appliedCity.center,
       appliedCity.zoom,
     );
+    instance.attributionControl.setPrefix(false);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution:
@@ -352,7 +353,7 @@
   #map {
     width: 100%;
     height: 100%;
-    min-height: 300px;
+    border: 1px solid #cfdbd3;
     isolation: isolate;
     background: #e9ede3;
   }
