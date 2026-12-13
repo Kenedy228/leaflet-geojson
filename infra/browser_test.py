@@ -13,16 +13,15 @@ from application_probe import wait_application
 
 def main() -> None:
     env = dict(os.environ)
-    # Never inherit a user's database, editor, profile or listener configuration.
+    # Never inherit a user's database, profile or listener configuration.
     for key in list(env):
-        if key.startswith(("DB_", "TEST_DB_", "SPRING_", "FLYWAY_", "EDITOR_", "EDITING_", "SERVER_", "CORS_", "MANAGEMENT_", "LOGGING_")):
+        if key.startswith(("DB_", "TEST_DB_", "SPRING_", "FLYWAY_", "SERVER_", "CORS_", "MANAGEMENT_", "LOGGING_")):
             env.pop(key)
     for key in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"):
         env.pop(key, None)
     env.update(COMPOSE_PROJECT_NAME="leaflet-geojson-browser-" + secrets.token_hex(4),
                DB_USER="gis", DB_NAME="gis_test", DB_PASSWORD=secrets.token_urlsafe(32),
-               EDITING_ENABLED="true", EDITOR_USERNAME="browser-editor",
-               EDITOR_PASSWORD=secrets.token_urlsafe(32), SPRING_PROFILES_ACTIVE="demo")
+               SPRING_PROFILES_ACTIVE="demo")
     process = None
     try:
         manage.compose(env, "--profile", "test", "up", "--detach", "--wait", "--wait-timeout", "90", "test-db")
@@ -34,7 +33,7 @@ def main() -> None:
             log = Path(directory) / "application.log"
             with log.open("w") as output:
                 process = subprocess.Popen([java, "-jar", str(manage.ROOT / "backend/target/gis.jar"),
-                                            "--server.port=0", "--server.address=127.0.0.1"],
+                                            "--server.port=0"],
                                            cwd=manage.ROOT, env=env, stdout=output, stderr=subprocess.STDOUT)
                 base = wait_application(process, log)
                 # Test-only SQL fault: never install this constraint in production migrations.
@@ -43,9 +42,7 @@ def main() -> None:
                     ALTER TABLE app.user_points ADD CONSTRAINT browser_test_batch_failure
                     CHECK (name <> 'browser-test-db-failure');
                     """, text=True)
-                env.update(POPUP_TEST_ISOLATED="1", POPUP_TEST_BASE_URL=base,
-                           POPUP_TEST_EDITOR_USERNAME=env["EDITOR_USERNAME"],
-                           POPUP_TEST_EDITOR_PASSWORD=env["EDITOR_PASSWORD"])
+                env.update(POPUP_TEST_ISOLATED="1", POPUP_TEST_BASE_URL=base)
                 subprocess.run(["npm", "run", "test:browser"], cwd=manage.ROOT / "frontend", env=env, check=True)
     finally:
         failing = sys.exc_info()[0] is not None

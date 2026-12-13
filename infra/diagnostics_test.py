@@ -2,7 +2,6 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from http.cookiejar import CookieJar
 import json
 import os
 from pathlib import Path
@@ -12,7 +11,6 @@ import sys
 import tempfile
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 import uuid
 
@@ -25,11 +23,10 @@ def require(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
-def request(base: str, path: str, *, method="GET", data=None, headers=None, opener=None):
-    opener = opener or urllib.request.build_opener()
+def request(base: str, path: str, *, method="GET", data=None, headers=None):
     req = urllib.request.Request(base + path, data=data, headers=headers or {}, method=method)
     try:
-        response = opener.open(req, timeout=12)
+        response = urllib.request.urlopen(req, timeout=12)
     except urllib.error.HTTPError as error:
         response = error
     with response:
@@ -43,7 +40,7 @@ def application(env: dict[str, str], log: Path):
     java = str(Path(env["JAVA_HOME"]) / "bin/java") if env.get("JAVA_HOME") else "java"
     with log.open("w", encoding="utf-8") as output:
         process = subprocess.Popen([java, "-jar", str(manage.ROOT / "backend/target/gis.jar"),
-                                    "--server.port=0", "--server.address=127.0.0.1"],
+                                    "--server.port=0"],
                                    cwd=manage.ROOT, env=env, stdout=output, stderr=subprocess.STDOUT)
         try:
             yield process
@@ -112,12 +109,45 @@ def failed_startup(env: dict[str, str], log: Path, reason: str) -> None:
             "Startup failed without exactly one safe categorical event")
 
 
+def verify_local_access(base: str, log: Path, payload: bytes) -> None:
+    authority = base.removeprefix("http://")
+    port = authority.rsplit(":", 1)[1]
+    localhost = f"localhost:{port}"
+    foreign = f"localhost.rebound.invalid:{port}"
+    for host, expected in ((authority, 200), (localhost, 200), (foreign, 400)):
+        status, headers, body = request(base, "/api/v1/osm/points", headers={"Host": host})
+        require(status == expected, f"Unexpected response for Host {host}: HTTP {status}")
+        if expected == 400:
+            require(body["code"] == "invalid_request", "Foreign Host lost its safe error code")
+        correlated(log, headers, status)
+
+    write = {"X-Geoatlas-Write": "1"}
+    for method, path, data in (
+        ("POST", "/api/v1/osm/points/add", payload),
+        ("DELETE", "/api/v1/osm/points/user:00000000-0000-0000-0000-000000000001", None),
+    ):
+        for description, supplied, expected, code in (
+            ("missing write header", {"Origin": base}, 403, "forbidden"),
+            ("foreign Origin", {**write, "Origin": f"http://{foreign}"}, 403, "forbidden"),
+            ("matching foreign Host and Origin",
+             {**write, "Host": foreign, "Origin": f"http://{foreign}"}, 400, "invalid_request"),
+        ):
+            status, headers, body = request(
+                base, path, method=method, data=data,
+                headers={"Content-Type": "application/json", **supplied},
+            )
+            require(status == expected and set(body) == {"code", "message"} and body["code"] == code,
+                    f"{method} with {description}: expected HTTP {expected}, got {status}")
+            correlated(log, headers, status)
+    print("Local access passed: loopback hosts accepted; foreign Host, Origin and missing write header rejected")
+
+
 def exercise(env: dict[str, str], directory: Path) -> None:
     log = directory / "application.log"
     logs = [log]
     private = "private-diagnostic-" + secrets.token_hex(8)
     incoming = str(uuid.uuid4())
-    canaries = [env["DB_PASSWORD"], env["EDITOR_PASSWORD"], env["EDITOR_USERNAME"], env["DB_URL"], private, incoming]
+    canaries = [env["DB_PASSWORD"], env["DB_URL"], private, incoming]
     with application(env, log) as process:
         base = wait_application(process, log)
         for path in ("/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness"):
@@ -132,10 +162,7 @@ def exercise(env: dict[str, str], directory: Path) -> None:
         require(status == 400 and set(body) == {"code", "message"}, "Error envelope changed")
         require(correlated(log, headers, status) != incoming, "Untrusted incoming request ID accepted")
         payload = json.dumps([{"name": private, "lat": 52.3, "lng": 35.3}]).encode()
-        status, headers, body = request(base, "/api/v1/osm/points/add", method="POST", data=payload,
-                                        headers={"Content-Type": "application/json"})
-        require(status == 403 and set(body) == {"code", "message"}, "Security error envelope changed")
-        correlated(log, headers, status)
+        verify_local_access(base, log, payload)
         for kind, path, extra in [("firewall", "/api/v1/osm/points;" + private, {}),
                             ("cors", "/api/v1/osm/points", {"Origin": "https://" + private + ".invalid", "Access-Control-Request-Method": "GET"}),
                             ("not-found", "/" + private, {})]:
@@ -143,23 +170,13 @@ def exercise(env: dict[str, str], directory: Path) -> None:
             require(status in (400, 403, 404) and set(body) == {"code", "message"},
                     f"{kind} error envelope changed (HTTP {status}, body {type(body).__name__})")
             correlated(log, headers, status)
-        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
-        _, _, session = request(base, "/api/v1/session", opener=opener)
-        login = urllib.parse.urlencode({"username": env["EDITOR_USERNAME"], "password": env["EDITOR_PASSWORD"],
-                                       "_csrf": session["csrf_token"]}).encode()
-        request(base, "/login", method="POST", data=login, opener=opener)
-        _, _, session = request(base, "/api/v1/session", opener=opener)
-        require(session["can_edit"], "Diagnostic fixture login failed")
         sql(env, "ALTER TABLE app.user_points ADD CONSTRAINT diagnostic_failure CHECK (name <> '" + private + "');")
-        status, headers, body = request(base, "/api/v1/osm/points/add", method="POST", data=payload, opener=opener,
-                                        headers={"Content-Type": "application/json", session["csrf_header"]: session["csrf_token"]})
+        status, headers, body = request(base, "/api/v1/osm/points/add", method="POST", data=payload,
+                                        headers={"Content-Type": "application/json", "X-Geoatlas-Write": "1"})
         require(status == 500 and set(body) == {"code", "message"}, "Real SQL failure did not return safe 500")
         fault_id = correlated(log, headers, status)
         require(any(e.get("event") == "request_failed" and e.get("request_id") == fault_id
                     for e in events(log)), "SQL failure lacks correlated safe error event")
-        # The probe contract remains minimal for an authenticated editor as well.
-        require(request(base, "/actuator/health", opener=opener)[2] == {"status": "UP"},
-                "Authenticated health disclosed details")
         bad = directory / "bad-password.log"
         logs.append(bad)
         wrong_password = secrets.token_urlsafe(32)
@@ -177,8 +194,8 @@ def exercise(env: dict[str, str], directory: Path) -> None:
         correlated(log, headers, status)
         for path, method, data in [("/api/v1/osm/points/user:00000000-0000-0000-0000-000000000001", "DELETE", None),
                                    ("/api/v1/osm/points/add", "POST", payload)]:
-            status, headers, body = request(base, path, method=method, data=data, opener=opener,
-                                            headers={"Content-Type": "application/json", session["csrf_header"]: session["csrf_token"]})
+            status, headers, body = request(base, path, method=method, data=data,
+                                            headers={"Content-Type": "application/json", "X-Geoatlas-Write": "1"})
             require(status == 503 and set(body) == {"code", "message"},
                     "DB outage transaction was not safe 503")
             correlated(log, headers, status)
@@ -210,14 +227,13 @@ def exercise(env: dict[str, str], directory: Path) -> None:
 def main() -> None:
     env = dict(os.environ)
     for key in list(env):
-        if key.startswith(("DB_", "TEST_DB_", "SPRING_", "FLYWAY_", "EDITOR_", "EDITING_", "SERVER_", "CORS_", "MANAGEMENT_", "LOGGING_")):
+        if key.startswith(("DB_", "TEST_DB_", "SPRING_", "FLYWAY_", "SERVER_", "CORS_", "MANAGEMENT_", "LOGGING_")):
             env.pop(key)
     for key in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"):
         env.pop(key, None)
     env.update(COMPOSE_PROJECT_NAME="leaflet-geojson-diagnostics-" + secrets.token_hex(4),
                DB_USER="gis", DB_NAME="gis_test", DB_PASSWORD=secrets.token_urlsafe(32),
-               EDITING_ENABLED="true", EDITOR_USERNAME="diagnostic-editor-" + secrets.token_hex(4),
-               EDITOR_PASSWORD=secrets.token_urlsafe(32), SPRING_PROFILES_ACTIVE="demo")
+               SPRING_PROFILES_ACTIVE="demo")
     try:
         manage.compose(env, "--profile", "test", "up", "--detach", "--wait", "--wait-timeout", "90", "test-db")
         endpoint = manage.compose(env, "port", "test-db", "5432", capture_output=True, text=True).stdout.strip()

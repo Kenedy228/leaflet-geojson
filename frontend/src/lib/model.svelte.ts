@@ -5,7 +5,6 @@ import type {
   Draft,
   GeoItem,
   LayerName,
-  Session,
   Viewport,
 } from "./types";
 interface LayerState {
@@ -20,12 +19,6 @@ const layer = (): LayerState => ({
   error: "",
   data: [],
 });
-const readonly = (): Session => ({
-  editing_enabled: false,
-  can_edit: false,
-  csrf_header: "X-CSRF-TOKEN",
-  csrf_token: "",
-});
 const message = (error: unknown) =>
   error instanceof Error ? error.message : "Не удалось выполнить запрос.";
 export class AppModel {
@@ -34,10 +27,6 @@ export class AppModel {
     roads: layer(),
     polygons: layer(),
   });
-  access = $state<Session>(readonly());
-  accessError = $state("");
-  accessPending = $state(false);
-  logoutFailed = $state(false);
   drafts = $state<Draft[]>([]);
   addMode = $state(false);
   distanceMode = $state(false);
@@ -71,9 +60,6 @@ export class AppModel {
   };
   private distanceRequest: AbortController | undefined;
   private distanceVersion = 0;
-  private sessionVersion = 0;
-  private editorVersion = 0;
-  private checkingSession = false;
   constructor(private api = new Api()) {}
   get city() {
     return cities[this.cityId];
@@ -89,15 +75,11 @@ export class AppModel {
     )
       return;
     this.setViewport(null);
-    this.clearEditorState();
+    this.clearDraftState();
     this.setDistanceMode(false);
     this.cityId = id;
   }
-  get canEdit() {
-    return this.access.can_edit && !this.accessPending && !this.logoutFailed;
-  }
-  private clearEditorState() {
-    this.editorVersion++;
+  private clearDraftState() {
     this.addMode = false;
     this.drafts = [];
     this.deleteTarget = null;
@@ -106,27 +88,6 @@ export class AppModel {
     this.savePending = false;
     this.deletePending = false;
     this.savingIds = [];
-  }
-  private reconcilePoints() {
-    if (this.alive && this.layers.points.visible)
-      void this.toggleLayer("points", true);
-  }
-  async recheckSession() {
-    if (
-      !this.alive ||
-      this.accessPending ||
-      this.logoutFailed ||
-      this.checkingSession
-    )
-      return;
-    this.checkingSession = true;
-    try {
-      await this.refreshSession();
-    } catch {
-      // refreshSession owns the fail-closed state and public error message.
-    } finally {
-      this.checkingSession = false;
-    }
   }
   get points() {
     if (!this.layers.points.visible || !this.queryViewports.length) return [];
@@ -151,33 +112,6 @@ export class AppModel {
         )
       );
     });
-  }
-  async refreshSession() {
-    const version = ++this.sessionVersion;
-    try {
-      const access = await this.api.session(this.lifecycle.signal);
-      if (!this.alive || version !== this.sessionVersion)
-        throw new Error("Состояние сеанса изменилось. Повторите действие.");
-      if (this.alive) {
-        this.access =
-          this.accessPending || this.logoutFailed
-            ? { ...access, can_edit: false }
-            : access;
-        if (!this.logoutFailed) this.accessError = "";
-        if (!access.can_edit) this.clearEditorState();
-      }
-      return access;
-    } catch (error) {
-      if (this.alive && version === this.sessionVersion) {
-        this.access = readonly();
-        // An unavailable check does not prove that the editor session ended.
-        // Hide its tools/markers, but retain unsaved work until access is known.
-        this.addMode = false;
-        this.deleteTarget = null;
-        this.accessError = message(error);
-      }
-      throw error;
-    }
   }
   setViewport(viewport: Viewport | null) {
     if (
@@ -268,7 +202,7 @@ export class AppModel {
     }
   }
   setAddMode(value: boolean) {
-    this.addMode = value && this.canEdit;
+    this.addMode = value;
     this.deleteTarget = null;
     if (this.addMode) this.setDistanceMode(false);
   }
@@ -281,7 +215,7 @@ export class AppModel {
     this.clearDistance();
   }
   addDraft(lat: number, lng: number) {
-    if (!this.addMode || !this.canEdit) return;
+    if (!this.addMode) return;
     try {
       coordinate([lng, lat]);
     } catch {
@@ -302,12 +236,12 @@ export class AppModel {
     });
   }
   renameDraft(id: string, name: string) {
-    if (!this.canEdit || this.savingIds.includes(id)) return;
+    if (this.savingIds.includes(id)) return;
     const draft = this.drafts.find((d) => d.id === id);
     if (draft) draft.name = name;
   }
   dropDraft(id: string) {
-    if (this.canEdit && !this.savingIds.includes(id))
+    if (!this.savingIds.includes(id))
       this.drafts = this.drafts.filter((d) => d.id !== id);
   }
   clearDistance() {
@@ -321,8 +255,7 @@ export class AppModel {
   clickPoint(point: GeoItem) {
     if (this.addMode) return;
     if (!this.distanceMode) {
-      this.deleteTarget =
-        this.canEdit && point.source === "user" ? point : null;
+      this.deleteTarget = point.source === "user" ? point : null;
       return;
     }
     this.distanceRequest?.abort();
@@ -368,15 +301,7 @@ export class AppModel {
     }
   }
   async save() {
-    if (
-      this.savePending ||
-      this.accessPending ||
-      !this.canEdit ||
-      !this.drafts.length
-    )
-      return;
-    const version = this.editorVersion;
-    let sent = false;
+    if (!this.alive || this.savePending || !this.drafts.length) return;
     const snapshot = this.drafts.map((d) => ({ ...d }));
     const sentIds = snapshot.map((d) => d.id);
     this.pendingWrites++;
@@ -384,134 +309,52 @@ export class AppModel {
     this.savingIds = sentIds;
     this.saveStatus = "Сохранение точек…";
     try {
-      const access = await this.refreshSession();
-      if (version !== this.editorVersion || !access.can_edit || !this.canEdit)
-        throw new Error("Редактирование недоступно. Войдите как редактор.");
-      sent = true;
-      const saved = await this.api.save(
-        snapshot,
-        access,
-        this.lifecycle.signal,
-      );
+      const saved = await this.api.save(snapshot, this.lifecycle.signal);
       if (!this.alive) return;
-      if (version !== this.editorVersion) {
-        this.reconcilePoints();
-        return;
-      }
       this.confirmed = [...this.confirmed, ...saved];
       this.drafts = this.drafts.filter((d) => !sentIds.includes(d.id));
       this.saveStatus = `Сохранено точек: ${saved.length}.`;
     } catch (error) {
-      if (this.alive) {
-        if (version !== this.editorVersion) {
-          if (sent) this.reconcilePoints();
-          return;
-        }
+      if (this.alive)
         this.saveStatus = `${message(error)} Черновики сохранены; проверьте точки перед повторной отправкой.`;
-        // Logout owns the session generation until its preflight and POST finish.
-        if (!this.accessPending) {
-          try {
-            await this.refreshSession();
-          } catch {
-            /* readonly fallback */
-          }
-        }
-      }
     } finally {
       this.pendingWrites--;
-      if (this.alive && version === this.editorVersion) {
+      if (this.alive) {
         this.savePending = false;
         this.savingIds = [];
       }
     }
   }
   async deleteSelected() {
-    if (
-      !this.deleteTarget ||
-      !this.canEdit ||
-      this.accessPending ||
-      this.deletePending
-    )
-      return;
-    const version = this.editorVersion;
-    let sent = false;
+    if (!this.alive || !this.deleteTarget || this.deletePending) return;
     const id = this.deleteTarget.id;
     this.pendingWrites++;
     this.deletePending = true;
     this.deleteStatus = "Удаление точки…";
     try {
-      const access = await this.refreshSession();
-      if (version !== this.editorVersion || !access.can_edit || !this.canEdit)
-        throw new Error("Редактирование недоступно.");
-      sent = true;
-      await this.api.remove(id, access, this.lifecycle.signal);
+      await this.api.remove(id, this.lifecycle.signal);
       if (!this.alive) return;
-      if (version !== this.editorVersion) {
-        this.reconcilePoints();
-        return;
-      }
-      this.deleted = [...this.deleted, id];
-      this.clearDistance();
-      if (this.deleteTarget?.id === id) this.deleteTarget = null;
+      this.confirmDeletion(id);
       this.deleteStatus = "Точка удалена.";
     } catch (error) {
       if (this.alive) {
-        if (version !== this.editorVersion) {
-          if (sent) this.reconcilePoints();
-          return;
-        }
-        if (error instanceof ApiError && error.status === 404) {
-          this.deleted = [...this.deleted, id];
-          this.clearDistance();
-          if (this.deleteTarget?.id === id) this.deleteTarget = null;
-        }
+        if (error instanceof ApiError && error.status === 404)
+          this.confirmDeletion(id);
         this.deleteStatus = message(error);
-        // Logout owns the session generation until its preflight and POST finish.
-        if (!this.accessPending) {
-          try {
-            await this.refreshSession();
-          } catch {
-            /* readonly fallback */
-          }
-        }
       }
     } finally {
       this.pendingWrites--;
-      if (this.alive && version === this.editorVersion)
-        this.deletePending = false;
+      if (this.alive) this.deletePending = false;
     }
   }
-  async logout() {
-    if (this.accessPending) return;
-    this.accessPending = true;
-    this.logoutFailed = false;
-    this.sessionVersion++;
-    this.access = readonly();
-    this.accessError = "";
-    this.clearEditorState();
-    try {
-      const access = await this.refreshSession();
-      await this.api.logout(access, this.lifecycle.signal);
-      if (this.alive) {
-        this.sessionVersion++;
-        this.access = readonly();
-        const after = await this.refreshSession();
-        if (after.can_edit) throw new Error("Сеанс редактора всё ещё активен.");
-      }
-    } catch (error) {
-      if (this.alive) {
-        this.access = readonly();
-        this.logoutFailed = true;
-        this.accessError = `Не удалось подтвердить выход. ${message(error)} Повторите выход.`;
-      }
-    } finally {
-      if (this.alive) this.accessPending = false;
-    }
+  private confirmDeletion(id: string) {
+    this.deleted = [...this.deleted, id];
+    this.clearDistance();
+    if (this.deleteTarget?.id === id) this.deleteTarget = null;
   }
   destroy() {
     this.alive = false;
     this.cancelViewportRefresh();
-    this.sessionVersion++;
     this.lifecycle.abort();
     Object.values(this.requests).forEach((request) => request.abort());
     this.distanceRequest?.abort();

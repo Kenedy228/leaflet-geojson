@@ -3,7 +3,7 @@
   "info": {
     "title": "Leaflet GIS — публичный HTTP-контракт",
     "version": "1.0.0",
-    "description": "Реализованный контракт domain API, сессии, серверной формы входа/выхода и status-only health. Статические ресурсы не являются domain API. Существующие пути и totalDistance сохранены для совместимости v1. JSON строгий: без coercion строк/чисел, неизвестных/повторных полей и trailing tokens. Ограничения Jackson: depth16, string4096, number64, document4194304 входных единиц. Ошибки всегда code/message; неизвестные unsafe маршруты могут быть отклонены Security403 до MVC405. GET/HEAD/OPTIONS не эквивалентны по Security: HEAD слоёв публичен и выполняет тот же запрос без тела; HEAD session/health и обычный OPTIONS API отклоняются (анонимный API 401, редактор 403). CORS preflight обрабатывается до авторизации: по умолчанию 403; точный необязательный allowlist только /api/v1/osm/** разрешает GET/POST/DELETE и Content-Type, публикует X-Request-ID, без credentials и CSRF-заголовка. HEAD/OPTIONS не входят в список разрешённых CORS methods. Неподдерживаемый GET существующего POST/DELETE пути может дать MVC405; unsafe методы могут получить CSRF403 раньше MVC. Ошибки HEAD также без тела."
+    "description": "Локальный HTTP-контракт геослоёв, пользовательских точек, расстояний и status-only health. Статические ресурсы обслуживаются на том же origin. JSON строгий: без coercion строк и чисел, неизвестных и повторных полей, trailing tokens. Лимиты Jackson: глубина 16, строка 4096, число 64, документ 4194304 входных единиц. Ошибки содержат code/message. HEAD слоёв выполняет тот же запрос без тела. CORS по умолчанию закрыт; CORS_ALLOWED_ORIGINS разрешает точным origins чтение слоёв и расчёт расстояний с Content-Type и доступом к X-Request-ID, без credentials. Запись проверяет X-Geoatlas-Write и Origin, если он присутствует."
   },
   "servers": [
     {
@@ -37,7 +37,7 @@
             }
           },
           "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
+            "description": "Запрещённый origin при настроенном CORS.",
             "content": {
               "application/json": {
                 "schema": {
@@ -151,7 +151,7 @@
             }
           },
           "403": {
-            "description": "Safe code/message JSON. No SQL, exception text or credentials.",
+            "description": "Запрещённый CORS preflight.",
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
@@ -212,27 +212,12 @@
       },
       "options": {
         "operationId": "options_api_v1_osm_points",
-        "summary": "Security/CORS обработка OPTIONS",
-        "description": "Без Origin: анонимный запрос 401, аутентифицированный 403. Preflight (Origin + Access-Control-Request-Method): по умолчанию 403. Необязательный CORS_ALLOWED_ORIGINS действует только для /api/v1/osm/**: точный origin, запрошенный GET/POST/DELETE и только Content-Type дают 200 без тела. X-Request-ID открыт клиенту; credentials и X-CSRF-TOKEN не разрешены. На /api/v1/session allowlist не действует.",
+        "summary": "HTTP OPTIONS и CORS preflight",
+        "description": "Обычный OPTIONS возвращает Allow. Межсайтовый preflight по умолчанию запрещён. Точный origin из CORS_ALLOWED_ORIGINS может запросить GET.",
         "security": [],
         "responses": {
           "200": {
-            "description": "Только разрешённый CORS preflight; без тела",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "401": {
-            "description": "Safe code/message JSON. No SQL, exception text or credentials.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
+            "description": "Обычный OPTIONS или разрешённый preflight. Без тела.",
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
@@ -240,7 +225,7 @@
             }
           },
           "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
+            "description": "Запрещённый CORS preflight.",
             "content": {
               "application/json": {
                 "schema": {
@@ -260,13 +245,8 @@
     "/api/v1/osm/points/add": {
       "post": {
         "summary": "Атомарно создать пакет общих пользовательских точек",
-        "security": [
-          {
-            "sessionCookie": [],
-            "csrfToken": []
-          }
-        ],
-        "description": "Нужны EDITING_ENABLED=true и роль EDITOR. Все записи валидируются до SQL. Отказ любой вставки откатывает пакет. Идемпотентности нет; потеря ответа не доказывает отсутствие записи.",
+        "security": [],
+        "description": "Все записи валидируются до SQL. Отказ любой вставки откатывает пакет. Идемпотентности нет; потеря ответа не доказывает отсутствие записи.",
         "requestBody": {
           "required": true,
           "content": {
@@ -320,23 +300,8 @@
               }
             }
           },
-          "401": {
-            "description": "Безопасная ошибка приложения; без SQL/stack trace/реквизитов.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
           "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
+            "description": "Запись без обязательного заголовка или с чужим Origin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -426,31 +391,21 @@
             }
           }
         },
-        "operationId": "post_api_v1_osm_points_add"
+        "operationId": "post_api_v1_osm_points_add",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LocalWrite"
+          }
+        ]
       },
       "options": {
         "operationId": "options_api_v1_osm_points_add",
-        "summary": "Security/CORS обработка OPTIONS",
-        "description": "Без Origin: анонимный запрос 401, аутентифицированный 403. Preflight (Origin + Access-Control-Request-Method): по умолчанию 403. Необязательный CORS_ALLOWED_ORIGINS действует только для /api/v1/osm/**: точный origin, запрошенный GET/POST/DELETE и только Content-Type дают 200 без тела. X-Request-ID открыт клиенту; credentials и X-CSRF-TOKEN не разрешены. На /api/v1/session allowlist не действует.",
+        "summary": "HTTP OPTIONS и CORS preflight",
+        "description": "Обычный OPTIONS возвращает Allow. Межсайтовый preflight для записи запрещён.",
         "security": [],
         "responses": {
           "200": {
-            "description": "Только разрешённый CORS preflight; без тела",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "401": {
-            "description": "Safe code/message JSON. No SQL, exception text or credentials.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
+            "description": "Обычный OPTIONS. Без тела.",
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
@@ -458,7 +413,7 @@
             }
           },
           "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
+            "description": "Запрещённый CORS preflight.",
             "content": {
               "application/json": {
                 "schema": {
@@ -466,30 +421,6 @@
                 }
               }
             },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          }
-        }
-      },
-      "head": {
-        "operationId": "head_api_v1_osm_points_add",
-        "summary": "HEAD отклоняется Security",
-        "description": "Анонимный запрос 401; редактор 403. Тела нет.",
-        "security": [],
-        "responses": {
-          "401": {
-            "description": "Требуется аутентификация; без тела",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "403": {
-            "description": "Запрещено; без тела",
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
@@ -502,12 +433,7 @@
     "/api/v1/osm/points/{id}": {
       "delete": {
         "summary": "Удалить пользовательскую точку",
-        "security": [
-          {
-            "sessionCookie": [],
-            "csrfToken": []
-          }
-        ],
+        "security": [],
         "parameters": [
           {
             "name": "id",
@@ -517,6 +443,9 @@
               "type": "string"
             },
             "description": "Полный user:<uuid>. UUID должен иметь канонические группы 8-4-4-4-12; регистр hex допускается. osm:* всегда readonly."
+          },
+          {
+            "$ref": "#/components/parameters/LocalWrite"
           }
         ],
         "responses": {
@@ -543,23 +472,8 @@
               }
             }
           },
-          "401": {
-            "description": "Безопасная ошибка приложения; без SQL/stack trace/реквизитов.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
           "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
+            "description": "Запись без обязательного заголовка или с чужим Origin. DELETE запрещён для OSM-точек.",
             "content": {
               "application/json": {
                 "schema": {
@@ -638,27 +552,12 @@
       },
       "options": {
         "operationId": "options_api_v1_osm_points_id",
-        "summary": "Security/CORS обработка OPTIONS",
-        "description": "Без Origin: анонимный запрос 401, аутентифицированный 403. Preflight (Origin + Access-Control-Request-Method): по умолчанию 403. Необязательный CORS_ALLOWED_ORIGINS действует только для /api/v1/osm/**: точный origin, запрошенный GET/POST/DELETE и только Content-Type дают 200 без тела. X-Request-ID открыт клиенту; credentials и X-CSRF-TOKEN не разрешены. На /api/v1/session allowlist не действует.",
+        "summary": "HTTP OPTIONS и CORS preflight",
+        "description": "Обычный OPTIONS возвращает Allow. Межсайтовый preflight для записи запрещён.",
         "security": [],
         "responses": {
           "200": {
-            "description": "Только разрешённый CORS preflight; без тела",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "401": {
-            "description": "Safe code/message JSON. No SQL, exception text or credentials.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
+            "description": "Обычный OPTIONS. Без тела.",
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
@@ -666,7 +565,7 @@
             }
           },
           "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
+            "description": "Запрещённый CORS preflight.",
             "content": {
               "application/json": {
                 "schema": {
@@ -674,41 +573,6 @@
                 }
               }
             },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Полный user:<uuid>. UUID должен иметь канонические группы 8-4-4-4-12; регистр hex допускается. osm:* всегда readonly."
-          }
-        ]
-      },
-      "head": {
-        "operationId": "head_api_v1_osm_points_id",
-        "summary": "HEAD отклоняется Security",
-        "description": "Анонимный запрос 401; редактор 403. Тела нет.",
-        "security": [],
-        "responses": {
-          "401": {
-            "description": "Требуется аутентификация; без тела",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "403": {
-            "description": "Запрещено; без тела",
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
@@ -733,7 +597,7 @@
       "post": {
         "summary": "Геодезические расстояния между последовательными парами точек",
         "security": [],
-        "description": "Публичный SELECT-only расчёт. Единственный POST, исключённый из CSRF. WGS84 geography, метры, сумма сегментов; повторяющиеся координаты могут давать 0. Не автомобильный маршрут. Максимум 1000 точек. Все последовательные сегменты — один параметризованный SQL с WGS84 geography, сохранением порядка и нулевых участков. Тот же 2 с query budget,503 spatial_query_timeout. Максимум 1000 точек. Все последовательные сегменты — один параметризованный SQL с WGS84 geography, сохранением порядка и нулевых участков. Тот же 2 с query budget,503 spatial_query_timeout. Максимум 1000 точек. Все последовательные сегменты — один параметризованный SQL с WGS84 geography, сохранением порядка и нулевых участков. Тот же 2 с query budget,503 spatial_query_timeout.",
+        "description": "Расчёт выполняет только чтение. WGS84 geography, метры, сумма сегментов; повторяющиеся координаты могут давать 0. Не автомобильный маршрут. Максимум 1000 точек. Все последовательные сегменты — один параметризованный SQL с WGS84 geography, сохранением порядка и нулевых участков. Тот же 2 с query budget,503 spatial_query_timeout. Максимум 1000 точек. Все последовательные сегменты — один параметризованный SQL с WGS84 geography, сохранением порядка и нулевых участков. Тот же 2 с query budget,503 spatial_query_timeout. Максимум 1000 точек. Все последовательные сегменты — один параметризованный SQL с WGS84 geography, сохранением порядка и нулевых участков. Тот же 2 с query budget,503 spatial_query_timeout.",
         "requestBody": {
           "required": true,
           "content": {
@@ -788,7 +652,7 @@
             }
           },
           "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
+            "description": "Запрещённый CORS preflight.",
             "content": {
               "application/json": {
                 "schema": {
@@ -882,27 +746,12 @@
       },
       "options": {
         "operationId": "options_api_v1_osm_distances",
-        "summary": "Security/CORS обработка OPTIONS",
-        "description": "Без Origin: анонимный запрос 401, аутентифицированный 403. Preflight (Origin + Access-Control-Request-Method): по умолчанию 403. Необязательный CORS_ALLOWED_ORIGINS действует только для /api/v1/osm/**: точный origin, запрошенный GET/POST/DELETE и только Content-Type дают 200 без тела. X-Request-ID открыт клиенту; credentials и X-CSRF-TOKEN не разрешены. На /api/v1/session allowlist не действует.",
+        "summary": "HTTP OPTIONS и CORS preflight",
+        "description": "Обычный OPTIONS возвращает Allow. Межсайтовый preflight по умолчанию запрещён. Точный origin из CORS_ALLOWED_ORIGINS может запросить POST.",
         "security": [],
         "responses": {
           "200": {
-            "description": "Только разрешённый CORS preflight; без тела",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "401": {
-            "description": "Safe code/message JSON. No SQL, exception text or credentials.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
+            "description": "Обычный OPTIONS или разрешённый preflight. Без тела.",
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
@@ -910,7 +759,7 @@
             }
           },
           "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
+            "description": "Запрещённый CORS preflight.",
             "content": {
               "application/json": {
                 "schema": {
@@ -918,199 +767,6 @@
                 }
               }
             },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          }
-        }
-      },
-      "head": {
-        "operationId": "head_api_v1_osm_distances",
-        "summary": "HEAD отклоняется Security",
-        "description": "Анонимный запрос 401; редактор 403. Тела нет.",
-        "security": [],
-        "responses": {
-          "401": {
-            "description": "Требуется аутентификация; без тела",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "403": {
-            "description": "Запрещено; без тела",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/session": {
-      "get": {
-        "summary": "Текущее состояние прав и свежий сессионный CSRF",
-        "security": [],
-        "description": "Cache-Control: no-store. Получать после login/logout; старый CSRF после входа не действует. Пароль и session cookie в тело не включаются.",
-        "responses": {
-          "200": {
-            "description": "Текущая сессия",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "editing_enabled",
-                    "can_edit",
-                    "csrf_header",
-                    "csrf_token"
-                  ],
-                  "properties": {
-                    "editing_enabled": {
-                      "type": "boolean"
-                    },
-                    "can_edit": {
-                      "type": "boolean"
-                    },
-                    "csrf_header": {
-                      "type": "string",
-                      "const": "X-CSRF-TOKEN"
-                    },
-                    "csrf_token": {
-                      "type": "string"
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Cache-Control": {
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "const": "no-store"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Безопасная ошибка приложения; без SQL/stack trace/реквизитов.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "503": {
-            "description": "Безопасная ошибка приложения; без SQL/stack trace/реквизитов.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "406": {
-            "description": "Safe code/message JSON. No SQL, exception text or credentials.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          }
-        },
-        "operationId": "get_api_v1_session"
-      },
-      "options": {
-        "operationId": "options_api_v1_session",
-        "summary": "Security/CORS обработка OPTIONS",
-        "description": "Без Origin: анонимный запрос 401, аутентифицированный 403. Preflight (Origin + Access-Control-Request-Method): по умолчанию 403. Необязательный CORS_ALLOWED_ORIGINS действует только для /api/v1/osm/**: точный origin, запрошенный GET/POST/DELETE и только Content-Type дают 200 без тела. X-Request-ID открыт клиенту; credentials и X-CSRF-TOKEN не разрешены. На /api/v1/session allowlist не действует.",
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "Только разрешённый CORS preflight; без тела",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "401": {
-            "description": "Safe code/message JSON. No SQL, exception text or credentials.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          }
-        }
-      },
-      "head": {
-        "operationId": "head_api_v1_session",
-        "summary": "HEAD отклоняется Security",
-        "description": "Анонимный запрос 401; редактор 403. Тела нет.",
-        "security": [],
-        "responses": {
-          "401": {
-            "description": "Требуется аутентификация; без тела",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "403": {
-            "description": "Запрещено; без тела",
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
@@ -1160,7 +816,7 @@
             }
           },
           "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
+            "description": "Запрещённый origin при настроенном CORS.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1267,7 +923,7 @@
             }
           },
           "403": {
-            "description": "Safe code/message JSON. No SQL, exception text or credentials.",
+            "description": "Запрещённый CORS preflight.",
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
@@ -1320,27 +976,12 @@
       },
       "options": {
         "operationId": "options_api_v1_osm_roads",
-        "summary": "Security/CORS обработка OPTIONS",
-        "description": "Без Origin: анонимный запрос 401, аутентифицированный 403. Preflight (Origin + Access-Control-Request-Method): по умолчанию 403. Необязательный CORS_ALLOWED_ORIGINS действует только для /api/v1/osm/**: точный origin, запрошенный GET/POST/DELETE и только Content-Type дают 200 без тела. X-Request-ID открыт клиенту; credentials и X-CSRF-TOKEN не разрешены. На /api/v1/session allowlist не действует.",
+        "summary": "HTTP OPTIONS и CORS preflight",
+        "description": "Обычный OPTIONS возвращает Allow. Межсайтовый preflight по умолчанию запрещён. Точный origin из CORS_ALLOWED_ORIGINS может запросить GET.",
         "security": [],
         "responses": {
           "200": {
-            "description": "Только разрешённый CORS preflight; без тела",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "401": {
-            "description": "Safe code/message JSON. No SQL, exception text or credentials.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
+            "description": "Обычный OPTIONS или разрешённый preflight. Без тела.",
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
@@ -1348,7 +989,7 @@
             }
           },
           "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
+            "description": "Запрещённый CORS preflight.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1405,7 +1046,7 @@
             }
           },
           "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
+            "description": "Запрещённый origin при настроенном CORS.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1512,7 +1153,7 @@
             }
           },
           "403": {
-            "description": "Safe code/message JSON. No SQL, exception text or credentials.",
+            "description": "Запрещённый CORS preflight.",
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
@@ -1565,27 +1206,12 @@
       },
       "options": {
         "operationId": "options_api_v1_osm_polygons",
-        "summary": "Security/CORS обработка OPTIONS",
-        "description": "Без Origin: анонимный запрос 401, аутентифицированный 403. Preflight (Origin + Access-Control-Request-Method): по умолчанию 403. Необязательный CORS_ALLOWED_ORIGINS действует только для /api/v1/osm/**: точный origin, запрошенный GET/POST/DELETE и только Content-Type дают 200 без тела. X-Request-ID открыт клиенту; credentials и X-CSRF-TOKEN не разрешены. На /api/v1/session allowlist не действует.",
+        "summary": "HTTP OPTIONS и CORS preflight",
+        "description": "Обычный OPTIONS возвращает Allow. Межсайтовый preflight по умолчанию запрещён. Точный origin из CORS_ALLOWED_ORIGINS может запросить GET.",
         "security": [],
         "responses": {
           "200": {
-            "description": "Только разрешённый CORS preflight; без тела",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "401": {
-            "description": "Safe code/message JSON. No SQL, exception text or credentials.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
+            "description": "Обычный OPTIONS или разрешённый preflight. Без тела.",
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/RequestId"
@@ -1593,7 +1219,7 @@
             }
           },
           "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
+            "description": "Запрещённый CORS preflight.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1614,7 +1240,7 @@
       "get": {
         "summary": "Состояние приложения и БД",
         "security": [],
-        "description": "Только status, без конфигурации и компонентов, в том числе для редактора. Другие management endpoints не опубликованы.",
+        "description": "Только status, без конфигурации и компонентов. Другие management endpoints не опубликованы.",
         "responses": {
           "200": {
             "description": "UP",
@@ -1668,21 +1294,6 @@
           },
           "400": {
             "description": "invalid_spatial_query: некорректный, пустой, повторяющийся или nonfinite bbox/zoom.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1734,7 +1345,7 @@
       "get": {
         "summary": "Жизнеспособность процесса; не зависит от БД",
         "security": [],
-        "description": "Только status, без конфигурации и компонентов, в том числе для редактора. Другие management endpoints не опубликованы.",
+        "description": "Только status, без конфигурации и компонентов. Другие management endpoints не опубликованы.",
         "responses": {
           "200": {
             "description": "UP",
@@ -1788,21 +1399,6 @@
           },
           "400": {
             "description": "invalid_spatial_query: некорректный, пустой, повторяющийся или nonfinite bbox/zoom.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1854,7 +1450,7 @@
       "get": {
         "summary": "Готовность принимать запросы; включает SELECT 1 в БД",
         "security": [],
-        "description": "Только status, без конфигурации и компонентов, в том числе для редактора. Другие management endpoints не опубликованы.",
+        "description": "Только status, без конфигурации и компонентов. Другие management endpoints не опубликованы.",
         "responses": {
           "200": {
             "description": "UP",
@@ -1921,21 +1517,6 @@
               }
             }
           },
-          "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
           "406": {
             "description": "Safe code/message JSON. No SQL, exception text or credentials.",
             "content": {
@@ -1969,179 +1550,9 @@
         },
         "operationId": "get_actuator_health_readiness"
       }
-    },
-    "/login": {
-      "get": {
-        "summary": "HTML-форма входа редактора",
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "HTML-форма Геоатласа; CSRF загружается из GET /api/v1/session перед отправкой. Cache-Control: no-store; не JSON.",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "get_login"
-      },
-      "post": {
-        "summary": "Вход через form-urlencoded",
-        "description": "CSRF из той же cookie-сессии: скрытое поле _csrf либо X-CSRF-TOKEN. После успеха session id меняется и нужен свежий CSRF. Даже при Accept: application/json ответ является 302; не следует автоматически следовать redirect при проверке статуса. В readonly-профиле пользователей нет.",
-        "security": [
-          {
-            "csrfToken": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/x-www-form-urlencoded": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "username",
-                  "password"
-                ],
-                "properties": {
-                  "username": {
-                    "type": "string"
-                  },
-                  "password": {
-                    "type": "string",
-                    "format": "password"
-                  },
-                  "_csrf": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "302": {
-            "description": "Без JSON; Location / при успехе, /login?error при ошибке учётных данных.",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Location": {
-                "required": true,
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          }
-        },
-        "operationId": "post_login"
-      }
-    },
-    "/logout": {
-      "get": {
-        "summary": "HTML-подтверждение выхода",
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "Сгенерированная Spring Security HTML-форма подтверждения выхода с CSRF; не JSON.",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "get_logout"
-      },
-      "post": {
-        "summary": "Завершение сессии",
-        "description": "Требует CSRF той же cookie-сессии. Инвалидирует сессию, очищает JSESSIONID, перенаправляет на /. Следующий GET session создаёт анонимную сессию.",
-        "security": [
-          {
-            "csrfToken": []
-          }
-        ],
-        "responses": {
-          "302": {
-            "description": "Location /; JSESSIONID удаляется через Set-Cookie.",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Location": {
-                "required": true,
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "invalid_csrf при отсутствующем/устаревшем CSRF; forbidden при недостаточных правах/CORS; read_only_point для OSM DELETE. Ошибка code/message, no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          }
-        },
-        "operationId": "post_logout"
-      }
     }
   },
   "components": {
-    "securitySchemes": {
-      "sessionCookie": {
-        "type": "apiKey",
-        "in": "cookie",
-        "name": "JSESSIONID",
-        "description": "Серверная сессия JSESSIONID, HttpOnly, SameSite=Lax, timeout30m; вход form-urlencoded /login, без Basic. Secure зависит от конфигурации HTTPS."
-      },
-      "csrfToken": {
-        "type": "apiKey",
-        "in": "header",
-        "name": "X-CSRF-TOKEN",
-        "description": "Свежий токен из /api/v1/session; cross-origin credentials не поддерживаются."
-      }
-    },
     "schemas": {
       "ApiError": {
         "type": "object",
@@ -2160,9 +1571,7 @@
               "invalid_point_id",
               "read_only_point",
               "point_not_found",
-              "authentication_required",
               "forbidden",
-              "invalid_csrf",
               "not_found",
               "method_not_allowed",
               "not_acceptable",
@@ -2590,6 +1999,16 @@
           "minimum": 0,
           "maximum": 22,
           "default": 22
+        }
+      },
+      "LocalWrite": {
+        "name": "X-Geoatlas-Write",
+        "in": "header",
+        "required": true,
+        "description": "Обязательный заголовок защиты от межсайтовой записи. Переданный Origin должен совпадать с origin запроса.",
+        "schema": {
+          "type": "string",
+          "const": "1"
         }
       }
     },

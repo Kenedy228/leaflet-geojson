@@ -8,7 +8,6 @@ import com.github.gis.controllers.OSMController;
 import com.github.gis.geo.SpatialQuery;
 import com.github.gis.geo.SpatialService;
 import com.github.gis.points.PointService;
-import com.github.gis.security.EditingAccess;
 import com.github.gis.security.SecurityConfiguration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -22,7 +21,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @org.junit.jupiter.api.extension.ExtendWith(
     org.springframework.boot.test.system.OutputCaptureExtension.class)
 @WebMvcTest(controllers = OSMController.class)
-@Import({SecurityConfiguration.class, EditingAccess.class})
+@Import(SecurityConfiguration.class)
 class RequestDiagnosticsTests {
   @Autowired MockMvc mvc;
   @MockitoBean PointService points;
@@ -31,7 +30,7 @@ class RequestDiagnosticsTests {
   @Test
   void assignsFreshServerCorrelationEvenToSecurityErrorsAndCleansMdc() throws Exception {
     var first =
-        mvc.perform(post("/api/v1/osm/points").header("X-Request-ID", "private-canary"))
+        mvc.perform(post("/api/v1/osm/points/add").header("X-Request-ID", "private-canary"))
             .andReturn()
             .getResponse();
     assertThat(first.getStatus()).isEqualTo(403);

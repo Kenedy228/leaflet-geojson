@@ -1,7 +1,6 @@
 package com.github.gis;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -25,9 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {
-      "EDITING_ENABLED=true", "EDITOR_USERNAME=editor", "EDITOR_PASSWORD=test-editor-password-only",
-      "CORS_ALLOWED_ORIGINS=", "server.error.include-message=always",
-          "server.error.include-stacktrace=always"
+      "CORS_ALLOWED_ORIGINS=",
+      "server.error.include-message=always",
+      "server.error.include-stacktrace=always"
     })
 @AutoConfigureMockMvc
 @Transactional
@@ -109,8 +108,7 @@ class ApiValidationTests {
     error(
         mvc.perform(
                 post("/api/v1/osm/points/add")
-                    .with(user("editor").roles("EDITOR"))
-                    .with(csrf())
+                    .header("X-Geoatlas-Write", "1")
                     .contentType("application/json")
                     .content(json))
             .andReturn(),
@@ -133,8 +131,7 @@ class ApiValidationTests {
     error(
         mvc.perform(
                 post("/api/v1/osm/points/add")
-                    .with(user("editor").roles("EDITOR"))
-                    .with(csrf())
+                    .header("X-Geoatlas-Write", "1")
                     .contentType("application/json")
                     .content(
                         mapper.writeValueAsString(
@@ -145,8 +142,7 @@ class ApiValidationTests {
     error(
         mvc.perform(
                 post("/api/v1/osm/points/add")
-                    .with(user("editor").roles("EDITOR"))
-                    .with(csrf())
+                    .header("X-Geoatlas-Write", "1")
                     .contentType("application/json")
                     .content(
                         mapper.writeValueAsString(
@@ -161,8 +157,7 @@ class ApiValidationTests {
     var result =
         mvc.perform(
                 post("/api/v1/osm/points/add")
-                    .with(user("editor").roles("EDITOR"))
-                    .with(csrf())
+                    .header("X-Geoatlas-Write", "1")
                     .contentType("application/json")
                     .content(
                         mapper.writeValueAsString(
@@ -196,8 +191,7 @@ class ApiValidationTests {
     var created =
         mvc.perform(
                 post("/api/v1/osm/points/add")
-                    .with(user("editor").roles("EDITOR"))
-                    .with(csrf())
+                    .header("X-Geoatlas-Write", "1")
                     .contentType("application/json")
                     .content(
                         mapper.writeValueAsString(
@@ -217,8 +211,7 @@ class ApiValidationTests {
     var response =
         mvc.perform(
                 post("/api/v1/osm/points/add")
-                    .with(user("editor").roles("EDITOR"))
-                    .with(csrf())
+                    .header("X-Geoatlas-Write", "1")
                     .contentType("application/json")
                     .content("[{\"name\":\"pole\",\"lat\":90,\"lng\":180}]"))
             .andExpect(status().isCreated())
@@ -254,44 +247,24 @@ class ApiValidationTests {
   @Test
   void deletionPreservesStatusSemanticsAndRejectsNoncanonicalIds() throws Exception {
     error(
-        mvc.perform(
-                delete("/api/v1/osm/points/user:1-1-1-1-1")
-                    .with(user("editor").roles("EDITOR"))
-                    .with(csrf()))
+        mvc.perform(delete("/api/v1/osm/points/user:1-1-1-1-1").header("X-Geoatlas-Write", "1"))
             .andReturn(),
         400);
     error(
         mvc.perform(
                 delete("/api/v1/osm/points/user:" + UUID.randomUUID())
-                    .with(user("editor").roles("EDITOR"))
-                    .with(csrf()))
+                    .header("X-Geoatlas-Write", "1"))
             .andReturn(),
         404);
     error(
-        mvc.perform(
-                delete("/api/v1/osm/points/osm:1")
-                    .with(user("editor").roles("EDITOR"))
-                    .with(csrf()))
-            .andReturn(),
+        mvc.perform(delete("/api/v1/osm/points/osm:1").header("X-Geoatlas-Write", "1")).andReturn(),
         403);
   }
 
   @Test
   void frameworkAndSecurityFailuresShareTheSameSafeErrorShape() throws Exception {
     error(
-        mvc.perform(
-                post("/api/v1/osm/points/add")
-                    .with(csrf())
-                    .contentType("application/json")
-                    .content("[]"))
-            .andReturn(),
-        401);
-    error(
-        mvc.perform(
-                post("/api/v1/osm/points/add")
-                    .with(user("editor").roles("EDITOR"))
-                    .contentType("application/json")
-                    .content("[]"))
+        mvc.perform(post("/api/v1/osm/points/add").contentType("application/json").content("[]"))
             .andReturn(),
         403);
     error(mvc.perform(get("/api/v1/osm/points/add")).andReturn(), 405);
@@ -317,8 +290,7 @@ class ApiValidationTests {
     error(
         mvc.perform(
                 post("/api/v1/osm/points/add")
-                    .with(user("editor").roles("EDITOR"))
-                    .with(csrf())
+                    .header("X-Geoatlas-Write", "1")
                     .contentType("application/json")
                     .content(
                         mapper.writeValueAsString(

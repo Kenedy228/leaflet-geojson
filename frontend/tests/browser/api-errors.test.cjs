@@ -4,13 +4,13 @@ const { randomUUID } = require("node:crypto");
 const { chromium } = require("playwright");
 const {
   baseURL,
-  editor,
+  openMap,
   layerURL,
   points,
   activate,
   until,
   assertEventually,
-  drafts,
+  writeHeaders,
 } = require("./support.cjs");
 let browser;
 test.before(async () => {
@@ -21,7 +21,7 @@ test.after(async () => {
 });
 
 test("actual HTTP errors from MVC, CORS and firewall share the safe JSON DTO", async (t) => {
-  const { context } = await editor(browser, t);
+  const { context } = await openMap(browser, t);
   for (const [path, options, status, code] of [
     [
       "/api/v1/osm/distances",
@@ -72,7 +72,7 @@ test("actual HTTP errors from MVC, CORS and firewall share the safe JSON DTO", a
 });
 
 test("distance and layer failures display API messages and can be retried", async (t) => {
-  const { page } = await editor(browser, t);
+  const { page } = await openMap(browser, t);
   const scriptErrors = [];
   page.on("pageerror", (error) => scriptErrors.push(error.message));
   await page.route(layerURL("roads"), (route) =>
@@ -131,11 +131,8 @@ test("distance and layer failures display API messages and can be retried", asyn
 });
 
 test("deleting a point removed by another client reports actual404", async (t) => {
-  const { context, page } = await editor(browser, t);
-  const csrf = await (
-    await context.request.get(baseURL + "/api/v1/session")
-  ).json();
-  const headers = { [csrf.csrf_header]: csrf.csrf_token };
+  const { context, page } = await openMap(browser, t);
+  const headers = writeHeaders;
   const added = await context.request.post(baseURL + "/api/v1/osm/points/add", {
     headers,
     data: [{ name: "stale-point-" + randomUUID(), lat: 55.801, lng: 49.107 }],
@@ -164,29 +161,4 @@ test("deleting a point removed by another client reports actual404", async (t) =
     ),
   );
   assert.equal(await page.locator(".delete-points-control").isEnabled(), false);
-});
-
-test("logout clears editor artifacts and forbids a later write with the expired session", async (t) => {
-  const { context, page } = await editor(browser, t);
-  await drafts(page, ["Черновик после выхода"]);
-  const token = await (
-    await context.request.get(baseURL + "/api/v1/session")
-  ).json();
-  await page.locator(".access-logout").click();
-  await page.locator(".access-login").waitFor();
-  assert.equal(await page.locator(".change-add-point-name").count(), 0);
-  assert.equal(await page.locator("[data-draft-id]").count(), 0);
-  assert.equal(await page.locator(".add-point-save").count(), 0);
-  const denied = await context.request.post(
-    baseURL + "/api/v1/osm/points/add",
-    {
-      headers: { [token.csrf_header]: token.csrf_token },
-      data: [{ name: "Forbidden", lat: 55.801, lng: 49.107 }],
-    },
-  );
-  assert.ok([401, 403].includes(denied.status()));
-  assert.deepEqual(Object.keys(await denied.json()).sort(), [
-    "code",
-    "message",
-  ]);
 });

@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const AxeBuilder = require("@axe-core/playwright").default;
 const {
-  editor,
+  openMap,
   layerURL,
   baseURL,
   drafts,
@@ -37,7 +37,7 @@ async function literalPopup(page, expected) {
 }
 
 test("full point lifecycle keeps names literal through save, reload, distance and persisted deletion", async (t) => {
-  const { page, context } = await editor(browser, t);
+  const { page, context } = await openMap(browser, t);
   await points(page);
   await drafts(page, [payload]);
   await activate(page.locator(".leaflet-interactive[data-draft-id]").first());
@@ -45,7 +45,6 @@ test("full point lifecycle keeps names literal through save, reload, distance an
   const data = await (await save(page)).json();
   assert.equal(data.points[0].name, payload);
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.locator(".access-logout").waitFor();
   await points(page);
   const marker = page.locator(`[data-point-id="${data.points[0].id}"]`);
   await activate(marker);
@@ -107,14 +106,13 @@ test("full point lifecycle keeps names literal through save, reload, distance an
     false,
   );
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.locator(".access-logout").waitFor();
   await points(page);
   assert.equal(await marker.count(), 0);
 });
 
 for (const layer of ["roads", "polygons"]) {
   test(`${layer} imported names and empty-name fallback are literal in real Leaflet popups`, async (t) => {
-    const { page } = await editor(browser, t);
+    const { page } = await openMap(browser, t);
     await page.route(layerURL(layer), async (route) => {
       const response = await route.fetch();
       const type = layer === "roads" ? "LineString" : "Polygon";

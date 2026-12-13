@@ -49,14 +49,20 @@ public class ApiCorsConfiguration implements WebMvcConfigurer {
 
   @Override
   public void addCorsMappings(CorsRegistry registry) {
-    if (!origins.isEmpty()) {
-      registry
-          .addMapping("/api/v1/osm/**")
-          .allowedOrigins(origins.toArray(String[]::new))
-          .allowedMethods("GET", "POST", "DELETE")
-          .allowedHeaders("Content-Type")
-          .exposedHeaders("X-Request-ID")
-          .allowCredentials(false);
+    if (origins.isEmpty()) return;
+    for (String layer : List.of("points", "roads", "polygons")) {
+      allowCrossOrigin(registry, "/api/v1/osm/" + layer, "GET");
     }
+    allowCrossOrigin(registry, "/api/v1/osm/distances", "POST");
+  }
+
+  private void allowCrossOrigin(CorsRegistry registry, String path, String method) {
+    registry
+        .addMapping(path)
+        .allowedOrigins(origins.toArray(String[]::new))
+        .allowedMethods(method)
+        .allowedHeaders("Content-Type")
+        .exposedHeaders("X-Request-ID")
+        .allowCredentials(false);
   }
 }

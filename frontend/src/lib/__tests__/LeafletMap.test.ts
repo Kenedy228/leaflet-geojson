@@ -176,12 +176,6 @@ describe("Leaflet component lifecycle", () => {
     };
     model.layers.points.visible = true;
     vi.spyOn(model, "points", "get").mockReturnValue([canonical]);
-    model.access = {
-      editing_enabled: true,
-      can_edit: true,
-      csrf_header: "X-CSRF-TOKEN",
-      csrf_token: "token",
-    };
     model.drafts = [{ id: "draft:1", name: "Draft", lng: -179, lat: 0 }];
     model.layers.roads.data = [
       {
@@ -278,12 +272,6 @@ describe("Leaflet component lifecycle", () => {
       expect(x).toBeGreaterThanOrEqual(0);
       expect(x).toBeLessThanOrEqual(800);
     }
-    model.access = {
-      editing_enabled: true,
-      can_edit: true,
-      csrf_header: "X-CSRF-TOKEN",
-      csrf_token: "token",
-    };
     model.setAddMode(true);
     const addDraft = vi.spyOn(model, "addDraft");
     map.fire("click", { latlng: L.latLng(0, 541) });

@@ -2,7 +2,7 @@
 
 Приложение пишет JSON Lines в stdout. По умолчанию включены только безопасные
 события приложения; SQL, JDBC URL, пароли, имена пользователей и точек, тела,
-query string, cookie и CSRF не журналируются. Framework debug/trace отключены:
+query string, cookie и заголовки записи не журналируются. Framework debug/trace отключены:
 их включение может вывести SQL и конфигурацию. Не публикуй такие логи.
 
 ## Проверка запуска
@@ -21,8 +21,7 @@ curl -i http://localhost:8080/actuator/health
 readiness и общий health — также получение подключения и `SELECT 1` в БД.
 При потере БД liveness остаётся UP, readiness/health дают HTTP 503 и DOWN.
 При отказе принимать трафик возможен OUT_OF_SERVICE (503); стандартный UNKNOWN
-сохраняется как возможный статус Boot. Детали и компоненты скрыты всегда,
-включая сессию редактора. Discovery, env, configprops, metrics, loggers, mappings
+сохраняется как возможный статус Boot. Детали и компоненты скрыты. Discovery, env, configprops, metrics, loggers, mappings
 и shutdown не опубликованы; JMX выключен. Это минимальные probes без отдельной
 системы мониторинга.
 
@@ -34,7 +33,7 @@ readiness и общий health — также получение подключ�
 | `database_unavailable` | Запущен ли PostGIS, доступны ли хост/порт из `DB_URL` |
 | `database_authentication` | Совпадают ли приватные DB_USER/DB_PASSWORD с созданной БД |
 | `migration_failed` | Поддерживаемую схему/версию PostGIS и историю Flyway; не правь применённые миграции |
-| `invalid_configuration` | Обязательные переменные и формат настроек, включая редактора |
+| `invalid_configuration` | Обязательные переменные и формат настроек |
 | `server_bind_failed` | Свободен ли SERVER_PORT |
 | `startup_failed` | Валидность конфигурации и версии инструментов; ошибка не относится к известным категориям |
 
@@ -104,8 +103,8 @@ make test-diagnostics
 
 Команда собирает JAR и создаёт собственный tmpfs PostGIS со случайными портом,
 паролями и Compose project. Она игнорирует `.env`, внешние DB/TEST_DB,
-редактора и профиль. Проверяет запуск, UUID и ошибки Security/валидации/SQL,
-непубликацию management endpoints, health без деталей даже для редактора,
+профиль. Проверяет запуск, UUID и ошибки Security/валидации/SQL,
+непубликацию management endpoints, health без деталей,
 неверный пароль и недоступную БД при старте, outage/recovery, SIGTERM при
 заблокированном spatial SELECT и отсутствие секретных canary-значений во всём
 stdout/stderr. Для outage контейнер временно **приостанавливается**, затем

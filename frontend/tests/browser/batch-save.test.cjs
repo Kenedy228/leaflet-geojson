@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const { chromium } = require("playwright");
 const AxeBuilder = require("@axe-core/playwright").default;
-const { baseURL, editor, drafts, save, until } = require("./support.cjs");
+const { baseURL, openMap, drafts, save, until } = require("./support.cjs");
 let browser;
 test.before(async () => {
   browser = await chromium.launch({ headless: true });
@@ -37,7 +37,7 @@ async function preserved(page, names) {
 }
 
 test("batch save sends visible typed names without per-row confirmation", async (t) => {
-  const { context, page } = await editor(browser, t);
+  const { context, page } = await openMap(browser, t);
   const names = [
     'Первое "имя" & ' + randomUUID(),
     "Второе имя " + randomUUID(),
@@ -66,7 +66,7 @@ for (const failure of [
   "database rejects second insert",
 ]) {
   test(`${failure}: zero records, names retained, correction and retry saves entire batch`, async (t) => {
-    const { context, page } = await editor(browser, t);
+    const { context, page } = await openMap(browser, t);
     const names = [
       "Первая " + randomUUID(),
       failure.startsWith("invalid") ? "" : "browser-test-db-failure",
@@ -100,7 +100,7 @@ for (const failure of [
 }
 
 test("unconfirmed response and network error retain drafts for explicit retry", async (t) => {
-  const { context, page } = await editor(browser, t);
+  const { context, page } = await openMap(browser, t);
   const names = ["Повтор " + randomUUID()];
   await drafts(page, names);
   await page.route("**/api/v1/osm/points/add", (route) =>
@@ -132,7 +132,7 @@ test("unconfirmed response and network error retain drafts for explicit retry", 
 
 for (const kind of ["malformed", "duplicate"]) {
   test(`${kind} point IDs cannot confirm a saved batch`, async (t) => {
-    const { context, page } = await editor(browser, t);
+    const { context, page } = await openMap(browser, t);
     const names = ["ID A " + randomUUID(), "ID B " + randomUUID()];
     await drafts(page, names);
     const id =
@@ -164,7 +164,7 @@ for (const kind of ["malformed", "duplicate"]) {
 }
 
 test("pending batch cannot be resubmitted and does not clear later drafts", async (t) => {
-  const { context, page } = await editor(browser, t);
+  const { context, page } = await openMap(browser, t);
   const names = ["Снимок " + randomUUID()];
   await drafts(page, names);
   let release, arrive;

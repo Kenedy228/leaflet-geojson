@@ -9,7 +9,6 @@ public record ApiError(String code, String message) {
   public static ApiError forStatus(int status) {
     return switch (status) {
       case 400 -> new ApiError("invalid_request", "Некорректный JSON, поля или типы запроса.");
-      case 401 -> new ApiError("authentication_required", "Для этой операции требуется вход.");
       case 403 -> new ApiError("forbidden", "Доступ к операции запрещён.");
       case 404 -> new ApiError("not_found", "Ресурс не найден.");
       case 405 ->

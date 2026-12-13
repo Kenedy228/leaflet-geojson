@@ -17,8 +17,8 @@ flowchart TB
     Tiles[OSM HTTPS tiles]
     subgraph App[Spring Boot: один origin]
         Static[Vite dist: HTML, JS, CSS]
-        Security[Сессия EDITOR, CSRF и readonly]
-        Controller[OSMController / SessionController]
+        Security[Loopback, firewall, CORS и защита записи]
+        Controller[OSMController]
         Spatial[SpatialService: bbox, геометрия, distance]
         Points[PointService: запись общих точек]
         Health[Health: liveness / readiness]
@@ -45,13 +45,13 @@ flowchart TB
 
 | Компонент | Ответственность и граница |
 | --- | --- |
-| [App.svelte](../frontend/src/App.svelte), [model.svelte.ts](../frontend/src/lib/model.svelte.ts) | Отдельная модель на экземпляр приложения: режим, слои, черновики, выбор, права и запросы. Данные карты и формы согласуются через неё |
+| [App.svelte](../frontend/src/App.svelte), [model.svelte.ts](../frontend/src/lib/model.svelte.ts) | Отдельная модель на экземпляр приложения: режим, слои, черновики, выбор и запросы. Данные карты и формы согласуются через неё |
 | `frontend/src/lib/LayerControls.svelte`, `DraftEditor.svelte`, `DistancePanel.svelte`, `LeafletMap.svelte` | Отображение и взаимодействие панелей/карты; точные пути компонентов — в [frontend](../frontend/src/lib) |
 | [api.ts](../frontend/src/lib/api.ts) и [types.ts](../frontend/src/lib/types.ts) | Независимый клиентский transport: относительные URL, запросы с отменой/таймаутом, проверка внешнего `unknown`, преобразование GeoJSON и DTO |
 | [OSMController](../backend/src/main/java/com/github/gis/controllers/OSMController.java) | HTTP-вход: параметры, DTO, вызов сервиса и статус; вычисления и SQL находятся в сервисах |
 | [SpatialService](../backend/src/main/java/com/github/gis/geo/SpatialService.java) | Параметризованные PostGIS-запросы, отбор по viewport, лимиты, clipping/simplification и геодезическая дистанция |
 | [PointService](../backend/src/main/java/com/github/gis/points/PointService.java) | Валидация пакета/ID, атомарное создание и удаление пользовательских точек; OSM не изменяется |
-| [security](../backend/src/main/java/com/github/gis/security) | Опциональный общий редактор, серверная роль, CSRF и session DTO; пароль остаётся на сервере |
+| [security](../backend/src/main/java/com/github/gis/security) | HTTP firewall, защитные заголовки, CORS и проверка локальной записи |
 | [api](../backend/src/main/java/com/github/gis/api), [config](../backend/src/main/java/com/github/gis/config) | Единый безопасный формат ошибок, строгий JSON и точный необязательный CORS allowlist |
 | [diagnostics](../backend/src/main/java/com/github/gis/diagnostics) | Серверная корреляция запросов, безопасные JSON-события и ограниченные probes |
 | [Flyway](../backend/src/main/resources/db) и [infra](../infra/README.md) | Версионирование схемы, явные demo-данные, Compose, окружение, backup/restore и импорт |
@@ -72,14 +72,14 @@ Backend проверяет bbox/zoom, выбирает данные через �
 
 ```mermaid
 sequenceDiagram
-    actor Editor as Редактор
+    actor User as Пользователь
     participant UI as Модель frontend
     participant API as Spring Security + API
     participant DB as PostGIS
-    Editor->>UI: Сохранить черновики
+    User->>UI: Сохранить черновики
     UI->>UI: Зафиксировать отправляемый снимок
-    UI->>API: POST points/add + session cookie + CSRF
-    API->>API: Проверить EDITOR, readonly, DTO
+    UI->>API: POST points/add + X-Geoatlas-Write
+    API->>API: Проверить заголовок записи, Origin и DTO
     API->>DB: Транзакция INSERT, UUID от БД
     alt Все вставки выполнены
         DB-->>API: Полные созданные точки
@@ -95,7 +95,7 @@ sequenceDiagram
 Новые черновики, созданные во время запроса, остаются. Подтверждённые записи и
 удаления временно учитываются поверх более старого GET, чтобы поздний ответ
 не откатил собственную операцию. Новый успешный GET учитывает последующие
-изменения других редакторов. Потеря ответа после commit остаётся неопределённым
+изменения в локальной БД. Потеря ответа после commit остаётся неопределённым
 результатом: ключа идемпотентности нет, автоматического повтора записи нет.
 
 Для дистанции клиент отправляет снимок последовательности `[lng, lat]`.
@@ -110,12 +110,8 @@ PostGIS одним SQL вычисляет соседние сегменты на
 Сохранённые объекты принадлежат серверу; черновики и выбор — текущему экземпляру
 UI и не переживают перезагрузку страницы. Добавление и выбор дистанции взаимно
 исключаются. Скрытие слоя points сбрасывает выбор дистанции; pan/zoom сохраняет
-координатный снимок маршрута и черновики. Logout и подтверждённая потеря прав
-очищают только редакторское состояние; публичные слои, viewport и distance сохраняются.
-Поколение редакторского состояния защищает от поздних ответов записи;
-выполненная сервером транзакция не откатывается выходом, её результат
-сверяется новым публичным GET без повторной записи. Это правила интерфейса, сервер проверяет права
-независимо от состояния кнопок.
+координатный снимок маршрута и черновики. Переход в другой город подтверждает
+сброс черновиков и блокируется до завершения активной записи.
 
 Запросы используют AbortController и поколения ответов. Отмена не считается
 доказательством отмены уже выполненной записи на сервере. Карту создают после
@@ -126,18 +122,14 @@ mount; при unmount освобождают карту, обработчики,
 
 ## Запуск и доверенные границы
 
-В собранном JAR UI, `/api/v1/osm`, `/api/v1/session`, формы `/login`/`/logout`
-и health находятся на одном origin. Session cookie HttpOnly/SameSite=Lax;
-запись требует включённого редактора, серверной роли EDITOR и CSRF. Единственное
-публичное POST-исключение CSRF — SELECT-only distance. Пользовательские точки
-общие; персональных владельцев и регистрации пользователей нет.
-[Модель доступа](access-control.md) описывает точные статусы и ротацию CSRF.
+В собранном JAR UI, `/api/v1/osm` и health находятся на одном loopback-origin.
+Запись требует `X-Geoatlas-Write: 1` и совпадения переданного `Origin`.
+Пользовательские точки хранятся в одной локальной БД. [Модель доступа](access-control.md).
 
-В разработке Vite на `127.0.0.1:5173` проксирует `/api`, `/login`, `/logout` к
-Spring Boot (`API_PROXY_TARGET`, по умолчанию `127.0.0.1:8080`). Это dev proxy,
-а не второй production backend. CORS по умолчанию разрешений не выдаёт;
-точный allowlist задаётся только серверным `CORS_ALLOWED_ORIGINS` для API.
-База публикуется Compose только на localhost; browser не получает DB-параметры.
+Vite на `127.0.0.1:5173` проксирует `/api` к Spring Boot.
+`API_PROXY_TARGET` по умолчанию указывает на `http://127.0.0.1:8080`.
+Серверный `CORS_ALLOWED_ORIGINS` задаёт точный allowlist для чтения слоёв
+и расчёта расстояний. База публикуется Compose только на localhost.
 
 `.env` читает Python как данные, окружение имеет приоритет. `make dev` включает
 локальную Compose БД и demo; `make run` допускает внешнюю `DB_URL` и не включает
@@ -148,7 +140,7 @@ demo автоматически. JVM при прямом запуске JAR `.en
 
 | Решение | Обоснование и цена |
 | --- | --- |
-| Один backend и один JAR | Один локальный запуск, одна HTTP/session граница и атомарная запись в одной БД. Frontend и backend выпускаются вместе |
+| Один backend и один JAR | Один локальный запуск, одна HTTP-граница и атомарная запись в одной БД. Frontend и backend выпускаются вместе |
 | Svelte 5 + строгий TypeScript + Vite | Компоненты и реактивное состояние заменяют ручную синхронизацию DOM; strict/runtime-проверки защищают границу API. Для одного экрана отдельный маршрутизатор не требуется |
 | Leaflet напрямую | Карта уже решает необходимые задачи; явный lifecycle адаптирует внешние объекты к Svelte. Ответственность за cleanup и безопасные popup остаётся в приложении |
 | JdbcTemplate + PostGIS | Пространственные операторы, SRID и лимиты выражены непосредственно в SQL. Приложение отвечает за DTO, параметризацию и транзакции |

@@ -2,9 +2,6 @@ package com.github.gis;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.sql.SQLException;
 import javax.sql.DataSource;
@@ -112,17 +109,6 @@ class HealthDiagnosticsTests {
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getBody()).isEqualTo("{\"status\":\"UP\"}");
       }
-    }
-  }
-
-  @Test
-  void editorCannotRetrieveHealthDetails() throws Exception {
-    for (String probe : new String[] {"", "/liveness", "/readiness"}) {
-      var result =
-          mvc.perform(get("/actuator/health" + probe).with(user("editor").roles("EDITOR")))
-              .andExpect(status().isOk())
-              .andReturn();
-      assertThat(result.getResponse().getContentAsString()).isEqualTo("{\"status\":\"UP\"}");
     }
   }
 

@@ -22,7 +22,7 @@ Runner — Ubuntu 24.04. Maven Wrapper закрепляет Maven 3.9.11 и пр
 2. `make verify`: OpenAPI/schema-примеры, Svelte/TypeScript strict, синтаксис Python, Git whitespace, Vitest/CLI tests,
    backend-тесты на настоящем PostGIS с production Flyway и сборка JAR.
 3. `make test-contract`: собственный JAR/PostGIS, реальные HTTP-ответы, статусы,
-   session/login/logout/CSRF и schema-совместимость с OpenAPI.
+   защиту локальной записи, CORS и совместимость ответов с OpenAPI.
 4. `make test-diagnostics`: упакованный JAR, безопасные структурированные логи,
    request ID, probes, отказ/восстановление БД и graceful shutdown на собственной БД.
 5. `make test-browser`: отдельные временные PostGIS и приложение, Chromium,

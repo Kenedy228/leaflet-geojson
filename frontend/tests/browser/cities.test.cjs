@@ -4,7 +4,8 @@ const { chromium } = require("playwright");
 const { randomUUID } = require("node:crypto");
 const {
   baseURL,
-  editor,
+  writeHeaders,
+  openMap,
   drafts,
   activate,
   gate,
@@ -71,7 +72,7 @@ test.after(async () => {
 });
 
 test("opens Kazan with all layers and switches the same map between three cities on a narrow screen", async (t) => {
-  const { page } = await editor(browser, t, {
+  const { page } = await openMap(browser, t, {
     viewport: { width: 375, height: 812 },
     initialLayers: true,
   });
@@ -118,7 +119,7 @@ test(
   "rapid switches ignore a previous city's delayed geometry, errors and distance result",
   { timeout: 30000 },
   async (t) => {
-    const { page } = await editor(browser, t, { initialLayers: true });
+    const { page } = await openMap(browser, t, { initialLayers: true });
     const delayedPoints = gate();
     const delayedRoads = gate();
     const delayedDistance = gate();
@@ -223,10 +224,12 @@ test(
 );
 
 test(
-  "confirms draft discard, guards point writes and keeps saved points in their city across reload",
+  "local workflow switches three cities and layers, creates and saves two points, reloads, measures and deletes",
   { timeout: 30000 },
   async (t) => {
-    const { page, context } = await editor(browser, t, { initialLayers: true });
+    const { page, context } = await openMap(browser, t, {
+      initialLayers: true,
+    });
     const select = citySelect(page);
     await drafts(page, ["Черновик для отмены перехода"]);
     page.once("dialog", (dialog) => void dialog.dismiss());
@@ -247,6 +250,10 @@ test(
       await page.locator(".add-point-control input").isChecked(),
       false,
     );
+    for (const layer of layers) {
+      await page.locator(`.${layer}-control`).uncheck();
+      await paths(page, layer).first().waitFor({ state: "detached" });
+    }
     await page.locator(".add-point-control input").check();
     assert.equal(await page.getByLabel("Широта").inputValue(), "53.1975");
     assert.equal(await page.getByLabel("Долгота").inputValue(), "50.0940");
@@ -261,9 +268,19 @@ test(
     await page
       .locator(".change-add-point-name input")
       .fill(`GIS-05 ${randomUUID()}`);
+    const map = page.locator("#map");
+    const box = await map.boundingBox();
+    assert.ok(box);
+    await map.click({ position: { x: box.width * 0.7, y: box.height * 0.65 } });
+    await until(() => page.locator(".change-add-point-name input").count(), 2);
+    await page
+      .locator(".change-add-point-name input")
+      .last()
+      .fill(`GIS-06 click ${randomUUID()}`);
+    await page.locator(".points-control").check();
     const saving = gate();
     const deleting = gate();
-    let id;
+    let ids = [];
     try {
       await page.route("**/api/v1/osm/points/add", async (route) => {
         saving.arrived();
@@ -273,11 +290,14 @@ test(
       const saved = page.waitForResponse(
         (r) => r.url().endsWith("/points/add") && r.status() === 201,
       );
-      await page.getByRole("button", { name: "Сохранить точки (1)" }).click();
+      await page.getByRole("button", { name: "Сохранить точки (2)" }).click();
       await saving.arrival;
       assert.equal(await select.isDisabled(), true);
       saving.release();
-      id = (await (await saved).json()).points[0].id;
+      const result = await (await saved).json();
+      assert.equal(result.inserted, 2);
+      ids = result.points.map((point) => point.id);
+      const [id, otherId] = ids;
       const marker = page.locator(`[data-point-id="${id}"]`);
       await marker.waitFor();
       await select.selectOption("saratov");
@@ -288,6 +308,18 @@ test(
       assert.equal(await select.inputValue(), "kazan");
       await select.selectOption("samara");
       await marker.waitFor();
+      const other = page.locator(`[data-point-id="${otherId}"]`);
+      await other.waitFor();
+      await page.locator(".points-distance-control").check();
+      await activate(marker);
+      await activate(other);
+      const measured = page.waitForResponse(
+        (r) => r.url().endsWith("/distances") && r.status() === 200,
+      );
+      await page.getByRole("button", { name: "Рассчитать" }).click();
+      assert.ok((await (await measured).json()).totalDistance > 0);
+      await page.locator("[data-distance-line]").waitFor();
+      await page.locator(".points-distance-control").uncheck();
       await activate(marker);
       await page.route(
         `**/api/v1/osm/points/${encodeURIComponent(id)}`,
@@ -303,16 +335,20 @@ test(
       deleting.release();
       await marker.waitFor({ state: "detached" });
       await until(() => select.isEnabled(), true);
-      id = undefined;
+      ids = [otherId];
+      const stored = await (
+        await context.request.get(`${baseURL}/api/v1/osm/points`)
+      ).json();
+      assert.equal(
+        stored.some((point) => point.id === id),
+        false,
+      );
     } finally {
       saving.release();
       deleting.release();
-      if (id) {
-        const session = await (
-          await context.request.get(`${baseURL}/api/v1/session`)
-        ).json();
+      for (const id of ids) {
         await context.request.delete(`${baseURL}/api/v1/osm/points/${id}`, {
-          headers: { [session.csrf_header]: session.csrf_token },
+          headers: writeHeaders,
         });
       }
     }

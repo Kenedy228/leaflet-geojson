@@ -42,24 +42,9 @@ async function assertEventually(check, message) {
     }
   }
 }
-async function editor(browser, t, { initialLayers = false, ...options } = {}) {
+async function openMap(browser, t, { initialLayers = false, ...options } = {}) {
   const context = await browser.newContext(options);
   t.after(() => context.close());
-  const token = await (
-    await context.request.get(baseURL + "/api/v1/session")
-  ).json();
-  await context.request.post(baseURL + "/login", {
-    form: {
-      username: process.env.POPUP_TEST_EDITOR_USERNAME,
-      password: process.env.POPUP_TEST_EDITOR_PASSWORD,
-      _csrf: token.csrf_token,
-    },
-  });
-  assert.equal(
-    (await (await context.request.get(baseURL + "/api/v1/session")).json())
-      .can_edit,
-    true,
-  );
   const page = await context.newPage();
   const scriptErrors = [];
   page.on("pageerror", (error) => scriptErrors.push(error.message));
@@ -71,7 +56,6 @@ async function editor(browser, t, { initialLayers = false, ...options } = {}) {
   );
   await page.goto(baseURL, { waitUntil: "domcontentloaded" });
   await page.locator("#map.leaflet-container").waitFor();
-  await page.locator(".access-logout").waitFor();
   await until(() => page.locator(".add-point-control input").isEnabled(), true);
   if (!initialLayers) {
     for (const layer of Object.keys(layerURLs)) {
@@ -151,8 +135,9 @@ function gate() {
 }
 module.exports = {
   baseURL,
+  writeHeaders: { "X-Geoatlas-Write": "1" },
   layerURL,
-  editor,
+  openMap,
   until,
   assertEventually,
   drafts,
