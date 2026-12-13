@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { AppModel } from "./lib/model.svelte";
+  import { cities, isCityId } from "./lib/cities";
   import LeafletMap from "./lib/LeafletMap.svelte";
   import LayerControls from "./lib/LayerControls.svelte";
   import DraftEditor from "./lib/DraftEditor.svelte";
@@ -8,6 +9,20 @@
   const model = new AppModel();
   let loginLink = $state.raw<HTMLAnchorElement | undefined>(undefined);
   let logoutButton = $state.raw<HTMLButtonElement | undefined>(undefined);
+  function selectCity(event: Event & { currentTarget: HTMLSelectElement }) {
+    const select = event.currentTarget;
+    if (
+      isCityId(select.value) &&
+      select.value !== model.cityId &&
+      model.canSwitchCity
+    ) {
+      const discard =
+        !model.drafts.length ||
+        window.confirm("Перейти в другой город без сохранения черновиков?");
+      model.switchCity(select.value, discard);
+    }
+    select.value = model.cityId;
+  }
   async function leaveEditor() {
     const trigger = logoutButton;
     await model.logout();
@@ -51,6 +66,19 @@
 </header>
 <main>
   <aside id="controls" tabindex="-1" aria-label="Управление картой">
+    <section>
+      <label for="city-select">Город</label>
+      <select
+        id="city-select"
+        value={model.cityId}
+        disabled={!model.canSwitchCity}
+        onchange={selectCity}
+      >
+        {#each Object.entries(cities) as [id, city] (id)}
+          <option value={id}>{city.name}</option>
+        {/each}
+      </select>
+    </section>
     <section class="access-panel" aria-label="Доступ редактора">
       <p class="eyebrow">Рабочее пространство</p>
       <p class="access-status" role="status">
@@ -122,7 +150,11 @@
         ? "Нажмите на карту, чтобы добавить черновик."
         : model.distanceMode
           ? "Нажимайте на точки в порядке расчёта."
-          : "Включите слои в панели, чтобы увидеть геоданные."}
+          : model.layers.points.visible ||
+              model.layers.roads.visible ||
+              model.layers.polygons.visible
+            ? "Перемещайте и масштабируйте карту выбранного города."
+            : "Включите слои в панели, чтобы увидеть геоданные."}
     </p>
   </section>
 </main>
